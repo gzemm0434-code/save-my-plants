@@ -2,9 +2,9 @@ import { Platform } from 'react-native';
 import type { PlanId, SubscriptionPlan } from '@/types/models';
 
 export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
-  { id: 'yearly', priceLabel: '$49.99/yr', monthlyEquiv: '$4.17/mo', trialDays: 3 },
-  { id: 'monthly', priceLabel: '$19.99/mo', trialDays: 0 },
   { id: 'weekly', priceLabel: '$4.99/wk', trialDays: 0 },
+  { id: 'monthly', priceLabel: '$19.99/mo', trialDays: 0 },
+  { id: 'yearly', priceLabel: '$49.99/yr', monthlyEquiv: '$4.17/mo', trialDays: 3 },
 ];
 
 export const PRO_ENTITLEMENT_ID = 'pro';

@@ -11,7 +11,6 @@ import type {
   TabId,
   ToastMessage,
 } from '@/types/models';
-import { createSeedShelf } from '@/data/seedShelf';
 import { makeId } from '@/utils/careMath';
 import { appStorage } from './storage';
 
@@ -20,6 +19,7 @@ export const FREE_PET_CHECKS_LIMIT = 1;
 
 interface AppState {
   // Persisted domain state
+  hasCompletedOnboarding: boolean;
   plants: ShelfPlant[];
   language: Language;
   petModeEnabled: boolean;
@@ -45,6 +45,7 @@ interface AppState {
   toast: ToastMessage | null;
 
   // Actions
+  completeOnboarding: () => void;
   setLanguage: (lang: Language) => void;
   setActiveTab: (tab: TabId) => void;
   setSelectedPlantId: (id: string | null) => void;
@@ -83,7 +84,8 @@ interface AppState {
 export const useAppStore = create<AppState>()(
   persist(
     (set, get) => ({
-      plants: createSeedShelf(),
+      hasCompletedOnboarding: false,
+      plants: [],
       language: 'en',
       petModeEnabled: false,
       isPro: false,
@@ -106,6 +108,7 @@ export const useAppStore = create<AppState>()(
       languageSheetOpen: false,
       toast: null,
 
+      completeOnboarding: () => set({ hasCompletedOnboarding: true }),
       setLanguage: (language) => set({ language, languageSheetOpen: false }),
       setActiveTab: (activeTab) => set({ activeTab }),
       setSelectedPlantId: (selectedPlantId) => set({ selectedPlantId }),
@@ -264,9 +267,10 @@ export const useAppStore = create<AppState>()(
         })),
     }),
     {
-      name: 'save-my-plants-store-v1',
+      name: 'save-my-plants-store-v2',
       storage: createJSONStorage(() => appStorage),
       partialize: (state) => ({
+        hasCompletedOnboarding: state.hasCompletedOnboarding,
         plants: state.plants,
         language: state.language,
         petModeEnabled: state.petModeEnabled,

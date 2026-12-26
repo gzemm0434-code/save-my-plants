@@ -41,8 +41,9 @@ export function PaywallGateModal() {
   return (
     <OverlayContainer visible zIndex={200} animation="fade" onRequestClose={() => setPaywallGate(null)}>
       <BlurView intensity={28} tint="dark" style={styles.blur}>
-        <Pressable style={styles.backdrop} onPress={() => setPaywallGate(null)}>
-          <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
+        <View style={styles.backdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPaywallGate(null)} />
+          <View style={styles.card}>
             <Text style={styles.emojis}>{content.emojis}</Text>
             <Text style={styles.title}>{content.title}</Text>
             <Text style={styles.body}>{content.body}</Text>
@@ -54,8 +55,8 @@ export function PaywallGateModal() {
             <Pressable style={styles.secondaryBtn} onPress={() => setPaywallGate(null)}>
               <Text style={styles.secondaryText}>{t.common.notNow}</Text>
             </Pressable>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </BlurView>
     </OverlayContainer>
   );

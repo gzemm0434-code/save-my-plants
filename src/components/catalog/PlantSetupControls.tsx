@@ -257,7 +257,8 @@ const styles = StyleSheet.create({
   },
   potRow: {
     flexDirection: 'row',
-    gap: 12,
+    flexWrap: 'wrap',
+    gap: 10,
   },
   potSwatchOuter: {
     width: 42,

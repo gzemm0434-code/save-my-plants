@@ -75,6 +75,7 @@ const styles = StyleSheet.create({
     right: 20,
     alignItems: 'center',
     zIndex: 999,
+    elevation: 999,
   },
   pill: {
     backgroundColor: COLORS.toastBg,

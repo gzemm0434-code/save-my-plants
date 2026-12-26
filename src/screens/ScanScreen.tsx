@@ -3,6 +3,8 @@ import {
   ActivityIndicator,
   Animated,
   Image,
+  Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAppStore } from '@/store/useAppStore';
@@ -58,9 +61,15 @@ export function ScanScreen() {
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const showToast = useAppStore((s) => s.showToast);
 
+  const [permission, requestPermission] = useCameraPermissions();
+  const cameraRef = useRef<CameraView | null>(null);
+  const autoPromptedRef = useRef(false);
+
   const [step, setStep] = useState<ScanStep>('camera');
   const [photoUri, setPhotoUri] = useState<string | undefined>();
   const [photoBase64, setPhotoBase64] = useState<string | undefined>();
+  const [capturing, setCapturing] = useState(false);
+  const [cameraError, setCameraError] = useState(false);
 
   // Diagnose flow state
   const [soil, setSoil] = useState<SoilCondition | null>(null);
@@ -78,7 +87,6 @@ export function ScanScreen() {
   const [setupSoil, setSetupSoil] = useState<SoilCondition>('slightly_moist');
   const [setupLight, setSetupLight] = useState<LightLevel>('bright_indirect');
 
-  const autoLaunchedRef = useRef(false);
   const beamAnim = useRef(new Animated.Value(0)).current;
   const t = getDict(language);
 
@@ -86,6 +94,8 @@ export function ScanScreen() {
     setStep('camera');
     setPhotoUri(undefined);
     setPhotoBase64(undefined);
+    setCapturing(false);
+    setCameraError(false);
     setSoil(null);
     setLight(null);
     setAnalyzing(false);
@@ -101,7 +111,7 @@ export function ScanScreen() {
   }, []);
 
   const handleClose = useCallback(() => {
-    autoLaunchedRef.current = false;
+    autoPromptedRef.current = false;
     resetAll();
     closeScanModal();
   }, [resetAll, closeScanModal]);
@@ -147,21 +157,77 @@ export function ScanScreen() {
     [scanMode, runIdentifyForPhoto],
   );
 
-  const openCamera = useCallback(async () => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) {
-      showToast(t.scan.cameraDenied, '📸', 'warning');
+  // Prompt camera permission once when ScanScreen opens on native devices
+  useEffect(() => {
+    if (!open) {
+      autoPromptedRef.current = false;
       return;
     }
-    const res = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images'],
-      quality: 0.65,
-      base64: true,
-    });
-    if (!res.canceled && res.assets[0]?.uri) {
-      handlePhotoCaptured(res.assets[0].uri, res.assets[0].base64);
+    if (
+      Platform.OS !== 'web' &&
+      permission &&
+      !permission.granted &&
+      permission.canAskAgain &&
+      !autoPromptedRef.current
+    ) {
+      autoPromptedRef.current = true;
+      void requestPermission();
     }
-  }, [handlePhotoCaptured, showToast, t.scan.cameraDenied]);
+  }, [open, permission, requestPermission]);
+
+  const handleRequestPermission = useCallback(async () => {
+    triggerLightHaptic();
+    if (permission && !permission.canAskAgain) {
+      try {
+        await Linking.openSettings();
+      } catch {
+        showToast(t.scan.cameraDenied, '📸', 'warning');
+      }
+      return;
+    }
+    const res = await requestPermission();
+    if (!res.granted) {
+      showToast(t.scan.cameraDenied, '📸', 'warning');
+    }
+  }, [permission, requestPermission, showToast, t.scan.cameraDenied]);
+
+  const handleShutter = useCallback(async () => {
+    if (capturing) return;
+    triggerLightHaptic();
+    if (!permission?.granted || cameraError) {
+      await handleRequestPermission();
+      return;
+    }
+    if (!cameraRef.current) {
+      showToast(t.scan.captureFailed, '📸', 'warning');
+      return;
+    }
+    setCapturing(true);
+    try {
+      const pic = await cameraRef.current.takePictureAsync({
+        quality: 0.65,
+        base64: true,
+      });
+      if (pic?.uri) {
+        handlePhotoCaptured(pic.uri, pic.base64);
+      } else {
+        showToast(t.scan.captureFailed, '📸', 'warning');
+      }
+    } catch {
+      triggerWarningHaptic();
+      showToast(t.scan.captureFailed, '📸', 'warning');
+    } finally {
+      setCapturing(false);
+    }
+  }, [
+    capturing,
+    permission?.granted,
+    cameraError,
+    handleRequestPermission,
+    handlePhotoCaptured,
+    showToast,
+    t.scan.captureFailed,
+  ]);
 
   const pickFromGallery = useCallback(async () => {
     triggerLightHaptic();
@@ -179,21 +245,6 @@ export function ScanScreen() {
       handlePhotoCaptured(res.assets[0].uri, res.assets[0].base64);
     }
   }, [handlePhotoCaptured, showToast, t.scan.galleryDenied]);
-
-  // Auto-open native camera directly whenever ScanScreen is opened
-  useEffect(() => {
-    if (!open) {
-      autoLaunchedRef.current = false;
-      return;
-    }
-    if (!autoLaunchedRef.current) {
-      autoLaunchedRef.current = true;
-      const timer = setTimeout(() => {
-        void openCamera();
-      }, 180);
-      return () => clearTimeout(timer);
-    }
-  }, [open, openCamera]);
 
   useEffect(() => {
     if (!open || (step !== 'camera' && step !== 'loading_identify')) return;
@@ -342,6 +393,12 @@ export function ScanScreen() {
     : true;
 
   const isDark = step === 'camera' || step === 'loading_identify';
+  const canShowLiveCamera =
+    open &&
+    step === 'camera' &&
+    Boolean(permission?.granted) &&
+    !cameraError &&
+    Platform.OS !== 'web';
 
   const headerTitle =
     step === 'camera' || step === 'loading_identify'
@@ -381,63 +438,102 @@ export function ScanScreen() {
               color={isDark ? COLORS.white : COLORS.text}
             />
           </Pressable>
-          <Text style={[styles.headerTitle, !isDark && { color: COLORS.text }]}>
+          <Text style={[styles.headerTitle, !isDark && { color: COLORS.text }]} numberOfLines={1}>
             {headerTitle}
           </Text>
           <View style={{ width: 38 }} />
         </View>
 
-        {/* STEP 1: DIRECT CAMERA FALLBACK VIEW (Auto-opens native camera on entry; NO demo scenarios) */}
+        {/* STEP 1: EMBEDDED LIVE CAMERA STRICTLY INSIDE CENTER VIEWFINDER BOX */}
         {(step === 'camera' || step === 'loading_identify') && (
           <View style={styles.cameraWrap}>
             <View style={styles.frame}>
-              {photoUri ? (
+              {step === 'loading_identify' && photoUri ? (
                 <Image source={{ uri: photoUri }} style={styles.fullPreview} />
-              ) : (
-                <PlantIllustration
-                  archetype={isIdentify ? 'orchid' : 'monstera'}
-                  potColor="#C86D51"
-                  size={150}
-                  isYellowing={!isIdentify}
+              ) : canShowLiveCamera ? (
+                <CameraView
+                  ref={cameraRef}
+                  style={StyleSheet.absoluteFill}
+                  facing="back"
+                  onMountError={() => setCameraError(true)}
                 />
+              ) : !permission && Platform.OS !== 'web' ? (
+                <ActivityIndicator size="large" color="#80FFB5" />
+              ) : (
+                <View style={styles.permCard}>
+                  <View style={styles.permIconCircle}>
+                    <Ionicons name="camera-outline" size={28} color="#B8E0C5" />
+                  </View>
+                  <Text style={styles.permTitle}>{t.scan.permissionTitle}</Text>
+                  <Text style={styles.permBody}>{t.scan.permissionBody}</Text>
+                  {Platform.OS !== 'web' && !cameraError && (
+                    <Pressable style={styles.permBtn} onPress={() => void handleRequestPermission()}>
+                      <Text style={styles.permBtnText}>
+                        {permission && !permission.canAskAgain
+                          ? t.scan.openSettingsBtn
+                          : t.scan.enableCameraBtn}
+                      </Text>
+                    </Pressable>
+                  )}
+                  <Pressable style={styles.permGalleryBtn} onPress={() => void pickFromGallery()}>
+                    <Ionicons name="images-outline" size={16} color={COLORS.white} />
+                    <Text style={styles.permGalleryText}>{t.scan.gallery}</Text>
+                  </Pressable>
+                </View>
               )}
 
-              <Animated.View
-                style={[
-                  styles.beam,
-                  {
-                    transform: [
-                      {
-                        translateY: beamAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [-110, 110],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              >
-                <LinearGradient
-                  colors={['rgba(122,255,178,0)', '#80FFB5', 'rgba(122,255,178,0)']}
-                  style={{ height: 4, width: '100%' }}
-                />
-              </Animated.View>
+              {/* Subtle corner framing brackets inside viewfinder */}
+              {(canShowLiveCamera || step === 'loading_identify') && (
+                <>
+                  <View style={[styles.corner, styles.cornerTL]} pointerEvents="none" />
+                  <View style={[styles.corner, styles.cornerTR]} pointerEvents="none" />
+                  <View style={[styles.corner, styles.cornerBL]} pointerEvents="none" />
+                  <View style={[styles.corner, styles.cornerBR]} pointerEvents="none" />
+                </>
+              )}
 
-              <View style={styles.hintPill}>
-                {step === 'loading_identify' ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <ActivityIndicator size="small" color="#80FFB5" />
-                    <Text style={styles.hintText}>{t.scan.identifying}</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.hintText}>{t.scan.hint}</Text>
-                )}
-              </View>
+              {/* Scan beam overlay */}
+              {(canShowLiveCamera || step === 'loading_identify') && (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.beam,
+                    {
+                      transform: [
+                        {
+                          translateY: beamAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [-130, 130],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  <LinearGradient
+                    colors={['rgba(122,255,178,0)', '#80FFB5', 'rgba(122,255,178,0)']}
+                    style={{ height: 3, width: '100%' }}
+                  />
+                </Animated.View>
+              )}
+
+              {(canShowLiveCamera || step === 'loading_identify') && (
+                <View style={styles.hintPill} pointerEvents="none">
+                  {step === 'loading_identify' ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <ActivityIndicator size="small" color="#80FFB5" />
+                      <Text style={styles.hintText}>{t.scan.identifying}</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.hintText}>{t.scan.hint}</Text>
+                  )}
+                </View>
+              )}
             </View>
 
             {step === 'camera' && (
               <View style={styles.controlsRow}>
-                <Pressable style={styles.sideCtrl} onPress={pickFromGallery}>
+                <Pressable style={styles.sideCtrl} onPress={() => void pickFromGallery()}>
                   <View style={styles.galleryBox}>
                     <Ionicons name="images-outline" size={22} color={COLORS.white} />
                   </View>
@@ -445,19 +541,23 @@ export function ScanScreen() {
                 </Pressable>
 
                 <Pressable
-                  style={styles.shutterOuter}
-                  onPress={() => {
-                    triggerLightHaptic();
-                    void openCamera();
-                  }}
+                  style={[styles.shutterOuter, capturing && { opacity: 0.6 }]}
+                  disabled={capturing}
+                  onPress={() => void handleShutter()}
                 >
                   <View style={styles.shutterInner}>
-                    <Ionicons name="camera" size={24} color={COLORS.primaryDark} />
+                    {capturing ? (
+                      <ActivityIndicator color={COLORS.primaryDark} />
+                    ) : (
+                      <Ionicons name="camera" size={24} color={COLORS.primaryDark} />
+                    )}
                   </View>
                 </Pressable>
 
                 <View style={styles.sideCtrl}>
-                  <Text style={styles.aiTag}>{t.scan.aiTag}</Text>
+                  <View style={styles.aiBadgeBox}>
+                    <Text style={styles.aiTag}>{t.scan.aiTag}</Text>
+                  </View>
                 </View>
               </View>
             )}
@@ -466,7 +566,13 @@ export function ScanScreen() {
 
         {/* STEP 2 (DIAGNOSE MODE): MANDATORY 2-TAP VERIFICATION */}
         {step === 'verify' && !isIdentify && (
-          <ScrollView contentContainerStyle={styles.verifyBody} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={styles.verifyBody}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
             <View style={styles.previewBox}>
               {photoUri ? (
                 <Image source={{ uri: photoUri }} style={styles.previewImage} />
@@ -538,7 +644,13 @@ export function ScanScreen() {
 
         {/* STEP 3A (IDENTIFY MODE from + button): SPECIES CARE GUIDE + FULL ADD-PLANT SETUP */}
         {step === 'result' && isIdentify && identified && (
-          <ScrollView contentContainerStyle={styles.resultBody} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={styles.resultBody}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
             {/* Captured Photo + Live Pot Preview + Species Info */}
             <View style={styles.identifyHero}>
               <View style={styles.identifyMediaRow}>
@@ -653,7 +765,7 @@ export function ScanScreen() {
               </Pressable>
             )}
 
-            {/* Full Plant Setup Controls (Identical to normal Add Plant screen!) */}
+            {/* Full Plant Setup Controls (Identical to normal Add Plant screen) */}
             <PlantSetupControls
               species={identifiedSpecies}
               nickname={nickname}
@@ -672,13 +784,7 @@ export function ScanScreen() {
               <Text style={styles.saveBtnText}>🌿 {t.scan.saveToShelfCta}</Text>
             </Pressable>
 
-            <Pressable
-              style={styles.rescanBtn}
-              onPress={() => {
-                resetAll();
-                void openCamera();
-              }}
-            >
+            <Pressable style={styles.rescanBtn} onPress={resetAll}>
               <Text style={styles.rescanText}>{t.scan.retakeBtn}</Text>
             </Pressable>
           </ScrollView>
@@ -686,7 +792,13 @@ export function ScanScreen() {
 
         {/* STEP 3B (DIAGNOSE MODE from Home banner): DISEASE REPORT + 3-STEP RESCUE */}
         {step === 'result' && !isIdentify && diagnosis && (
-          <ScrollView contentContainerStyle={styles.resultBody} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={styles.resultBody}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
             <View style={styles.resultCard}>
               <View style={styles.badgeRow}>
                 <View style={styles.sourcePill}>
@@ -827,13 +939,7 @@ export function ScanScreen() {
               <Text style={styles.saveBtnText}>🌿 {t.scan.saveToShelfCta}</Text>
             </Pressable>
 
-            <Pressable
-              style={styles.rescanBtn}
-              onPress={() => {
-                resetAll();
-                void openCamera();
-              }}
-            >
+            <Pressable style={styles.rescanBtn} onPress={resetAll}>
               <Text style={styles.rescanText}>{t.scan.rescanCta}</Text>
             </Pressable>
           </ScrollView>
@@ -857,8 +963,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingBottom: 12,
+    gap: 10,
   },
   closeCircle: {
     width: 38,
@@ -872,24 +979,29 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.12)',
   },
   headerTitle: {
+    flex: 1,
+    textAlign: 'center',
     fontFamily: FONTS.serifBold,
     fontSize: 20,
     color: COLORS.white,
   },
   cameraWrap: {
     flex: 1,
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingTop: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 10,
     paddingBottom: 20,
+    gap: 24,
   },
   frame: {
     flex: 1,
-    maxHeight: '72%',
+    width: '100%',
+    maxHeight: '76%',
     borderRadius: 28,
     backgroundColor: '#192F22',
-    borderWidth: 1,
-    borderColor: '#2A4B37',
+    borderWidth: 1.5,
+    borderColor: '#2E533D',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -898,15 +1010,102 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  permCard: {
+    paddingHorizontal: 24,
+    alignItems: 'center',
+    gap: 12,
+  },
+  permIconCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  permTitle: {
+    fontFamily: FONTS.serifBold,
+    fontSize: 20,
+    color: COLORS.white,
+    textAlign: 'center',
+  },
+  permBody: {
+    fontFamily: FONTS.sans,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: 'rgba(255,255,255,0.78)',
+    textAlign: 'center',
+  },
+  permBtn: {
+    backgroundColor: COLORS.terracotta,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    marginTop: 4,
+  },
+  permBtnText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 14,
+    color: COLORS.white,
+  },
+  permGalleryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: RADIUS.pill,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  permGalleryText: {
+    fontFamily: FONTS.sansSemi,
+    fontSize: 13,
+    color: COLORS.white,
+  },
+  corner: {
+    position: 'absolute',
+    width: 26,
+    height: 26,
+    borderColor: '#90E6B2',
+  },
+  cornerTL: {
+    top: 18,
+    left: 18,
+    borderTopWidth: 3,
+    borderLeftWidth: 3,
+    borderTopLeftRadius: 10,
+  },
+  cornerTR: {
+    top: 18,
+    right: 18,
+    borderTopWidth: 3,
+    borderRightWidth: 3,
+    borderTopRightRadius: 10,
+  },
+  cornerBL: {
+    bottom: 18,
+    left: 18,
+    borderBottomWidth: 3,
+    borderLeftWidth: 3,
+    borderBottomLeftRadius: 10,
+  },
+  cornerBR: {
+    bottom: 18,
+    right: 18,
+    borderBottomWidth: 3,
+    borderRightWidth: 3,
+    borderBottomRightRadius: 10,
+  },
   beam: {
     position: 'absolute',
-    left: 16,
-    right: 16,
+    left: 18,
+    right: 18,
   },
   hintPill: {
     position: 'absolute',
     bottom: 18,
-    backgroundColor: 'rgba(0,0,0,0.52)',
+    backgroundColor: 'rgba(10,20,14,0.62)',
     borderRadius: RADIUS.pill,
     paddingHorizontal: 16,
     paddingVertical: 9,
@@ -917,13 +1116,13 @@ const styles = StyleSheet.create({
     color: COLORS.white,
   },
   controlsRow: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    paddingTop: 22,
   },
   sideCtrl: {
-    width: 68,
+    width: 72,
     alignItems: 'center',
     gap: 6,
   },
@@ -932,6 +1131,16 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 14,
     backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiBadgeBox: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: 'rgba(128,255,181,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(128,255,181,0.28)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -945,7 +1154,7 @@ const styles = StyleSheet.create({
     height: 78,
     borderRadius: 39,
     borderWidth: 4,
-    borderColor: 'rgba(255,255,255,0.85)',
+    borderColor: 'rgba(255,255,255,0.88)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -960,11 +1169,11 @@ const styles = StyleSheet.create({
   aiTag: {
     fontFamily: FONTS.sansBold,
     fontSize: 13,
-    color: 'rgba(255,255,255,0.75)',
+    color: '#A5F4C6',
   },
   verifyBody: {
-    paddingHorizontal: 18,
-    paddingBottom: 32,
+    paddingHorizontal: 20,
+    paddingBottom: 36,
     gap: 14,
   },
   previewBox: {
@@ -1029,8 +1238,8 @@ const styles = StyleSheet.create({
     color: COLORS.white,
   },
   resultBody: {
-    paddingHorizontal: 18,
-    paddingBottom: 34,
+    paddingHorizontal: 20,
+    paddingBottom: 40,
     gap: 14,
   },
   identifyHero: {

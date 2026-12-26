@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -14,10 +15,43 @@ import { ALL_SPECIES, getSpeciesCountByCategory } from '@/data/species';
 import { getDict, interpolate } from '@/i18n';
 import { matchesSearch } from '@/utils/search';
 import { COLORS, FONTS, RADIUS } from '@/theme';
-import type { PlantCategory } from '@/types/models';
+import type { Language, PlantCategory, Species } from '@/types/models';
 import { PlantIllustration } from '@/components/illustrations/PlantIllustration';
 import { OverlayContainer } from '@/components/ui/OverlayContainer';
 import { triggerLightHaptic } from '@/services/haptics';
+
+interface CardProps {
+  item: Species;
+  language: Language;
+  difficultyLabel: string;
+  onSelect: (speciesId: string) => void;
+}
+
+const SpeciesGridCard = memo(function SpeciesGridCard({
+  item,
+  language,
+  difficultyLabel,
+  onSelect,
+}: CardProps) {
+  return (
+    <Pressable style={styles.card} onPress={() => onSelect(item.id)}>
+      <View style={styles.thumbBox}>
+        <PlantIllustration
+          archetype={item.visualArchetype}
+          potColor={item.defaultPotColor}
+          bloomColor={item.bloomColor}
+          size={74}
+        />
+      </View>
+      <Text style={styles.name} numberOfLines={2}>
+        {item.commonName[language]}
+      </Text>
+      <Text style={styles.meta} numberOfLines={1}>
+        💧 {item.wateringDays}d · {difficultyLabel}
+      </Text>
+    </Pressable>
+  );
+});
 
 export function CatalogScreen() {
   const insets = useSafeAreaInsets();
@@ -27,37 +61,61 @@ export function CatalogScreen() {
   const openPlantSetup = useAppStore((s) => s.openPlantSetup);
 
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [category, setCategory] = useState<'all' | PlantCategory>('all');
 
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query), 150);
+    return () => clearTimeout(timer);
+  }, [query]);
+
   const t = getDict(language);
-  const counts = getSpeciesCountByCategory();
+  const counts = useMemo(() => getSpeciesCountByCategory(), []);
 
   const filtered = useMemo(() => {
     return ALL_SPECIES.filter((s) => {
       if (category !== 'all' && s.category !== category) return false;
+      if (!debouncedQuery.trim()) return true;
       return matchesSearch(
         [s.commonName.en, s.commonName.tr, s.commonName.es, s.commonName.de, s.botanicalName, ...s.searchTags],
-        query,
+        debouncedQuery,
       );
     });
-  }, [category, query]);
+  }, [category, debouncedQuery]);
 
-  const handleCustomAdd = () => {
+  const handleSelectSpecies = useCallback(
+    (speciesId: string) => {
+      triggerLightHaptic();
+      openPlantSetup(speciesId);
+    },
+    [openPlantSetup],
+  );
+
+  const handleCustomAdd = useCallback(() => {
     const clean = query.trim();
     if (!clean) return;
     triggerLightHaptic();
     openPlantSetup('custom', clean);
     setQuery('');
-  };
+  }, [query, openPlantSetup]);
+
+  const keyExtractor = useCallback((item: Species) => item.id, []);
+
+  const renderItem = useCallback(
+    ({ item }: { item: Species }) => (
+      <SpeciesGridCard
+        item={item}
+        language={language}
+        difficultyLabel={t.options.difficulty[item.difficulty]}
+        onSelect={handleSelectSpecies}
+      />
+    ),
+    [language, t.options.difficulty, handleSelectSpecies],
+  );
 
   return (
     <OverlayContainer visible={open} zIndex={130} animation="slide" onRequestClose={closeCatalogModal}>
-      <View
-        style={[
-          styles.container,
-          { paddingTop: Math.max(insets.top, 12), paddingBottom: Math.max(insets.bottom, 10) },
-        ]}
-      >
+      <View style={[styles.container, { paddingTop: Math.max(insets.top, 12) }]}>
         <View style={styles.header}>
           <Pressable style={styles.closeBtn} onPress={closeCatalogModal}>
             <Ionicons name="close" size={20} color={COLORS.text} />
@@ -74,9 +132,11 @@ export function CatalogScreen() {
             placeholder={t.catalog.searchPlaceholder}
             placeholderTextColor={COLORS.textMuted}
             style={styles.searchInput}
+            returnKeyType="search"
+            autoCorrect={false}
           />
           {query.length > 0 && (
-            <Pressable onPress={() => setQuery('')}>
+            <Pressable hitSlop={8} onPress={() => setQuery('')}>
               <Ionicons name="close-circle" size={18} color={COLORS.textMuted} />
             </Pressable>
           )}
@@ -108,35 +168,22 @@ export function CatalogScreen() {
 
         <FlatList
           data={filtered}
-          keyExtractor={(item) => item.id}
+          keyExtractor={keyExtractor}
           numColumns={2}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.gridContent}
+          style={{ flex: 1 }}
+          contentContainerStyle={[
+            styles.gridContent,
+            { paddingBottom: 32 + Math.max(insets.bottom, 12) },
+          ]}
           columnWrapperStyle={styles.columnWrap}
-          renderItem={({ item }) => (
-            <Pressable
-              style={styles.card}
-              onPress={() => {
-                triggerLightHaptic();
-                openPlantSetup(item.id);
-              }}
-            >
-              <View style={styles.thumbBox}>
-                <PlantIllustration
-                  archetype={item.visualArchetype}
-                  potColor={item.defaultPotColor}
-                  bloomColor={item.bloomColor}
-                  size={74}
-                />
-              </View>
-              <Text style={styles.name} numberOfLines={2}>
-                {item.commonName[language]}
-              </Text>
-              <Text style={styles.meta}>
-                💧 {item.wateringDays}d · {t.options.difficulty[item.difficulty]}
-              </Text>
-            </Pressable>
-          )}
+          renderItem={renderItem}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           ListFooterComponent={
             query.trim().length > 1 ? (
               <Pressable style={styles.customCard} onPress={handleCustomAdd}>
@@ -170,7 +217,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingBottom: 12,
   },
   closeBtn: {
@@ -192,7 +239,7 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: COLORS.card,
     borderRadius: RADIUS.pill,
-    marginHorizontal: 16,
+    marginHorizontal: 20,
     paddingHorizontal: 14,
     paddingVertical: 11,
     borderWidth: 1,
@@ -209,7 +256,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingVertical: 12,
   },
   filterPill: {
@@ -233,8 +280,7 @@ const styles = StyleSheet.create({
     color: COLORS.white,
   },
   gridContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 32,
+    paddingHorizontal: 20,
     gap: 12,
   },
   columnWrap: {

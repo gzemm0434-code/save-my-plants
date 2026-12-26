@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppStore } from '@/store/useAppStore';
 import { getSpeciesById } from '@/data/species';
 import { getDict, interpolate } from '@/i18n';
@@ -10,6 +11,7 @@ import { PlantIllustration } from '@/components/illustrations/PlantIllustration'
 import { triggerLightHaptic, triggerSuccessHaptic } from '@/services/haptics';
 
 export function CareScreen() {
+  const insets = useSafeAreaInsets();
   const plants = useAppStore((s) => s.plants);
   const language = useAppStore((s) => s.language);
   const markWateredToday = useAppStore((s) => s.markWateredToday);
@@ -26,8 +28,19 @@ export function CareScreen() {
     return sa.daysUntilNext - sb.daysUntilNext;
   });
 
+  const progressPct =
+    summary.doneTasksToday === 0 ? 0 : Math.max(6, Math.round(summary.progressRatio * 100));
+
   return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[
+        styles.content,
+        { paddingBottom: 120 + Math.max(insets.bottom, 12) },
+      ]}
+    >
       <Text style={styles.title}>{t.care.title}</Text>
 
       {/* Today's progress summary card */}
@@ -42,12 +55,7 @@ export function CareScreen() {
           </Text>
         </View>
         <View style={styles.progressTrack}>
-          <View
-            style={[
-              styles.progressFill,
-              { width: `${Math.max(4, Math.round(summary.progressRatio * 100))}%` },
-            ]}
-          />
+          <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
         </View>
       </View>
 
@@ -167,9 +175,8 @@ export function CareScreen() {
 
 const styles = StyleSheet.create({
   content: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingTop: 6,
-    paddingBottom: 120,
     gap: 16,
   },
   title: {

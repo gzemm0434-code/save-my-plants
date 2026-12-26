@@ -110,7 +110,13 @@ export function PlantSetupScreen() {
           <View style={{ width: 38 }} />
         </View>
 
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
+        <ScrollView
+          style={{ flex: 1 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={styles.body}
+        >
           {/* Live Potted Preview */}
           <View style={styles.previewCard}>
             <PlantIllustration
@@ -177,7 +183,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingBottom: 10,
   },
   backBtn: {
@@ -194,8 +200,8 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   body: {
-    paddingHorizontal: 16,
-    paddingBottom: 32,
+    paddingHorizontal: 20,
+    paddingBottom: 36,
     gap: 14,
   },
   previewCard: {

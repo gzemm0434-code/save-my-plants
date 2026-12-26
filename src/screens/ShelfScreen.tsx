@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FREE_SHELF_LIMIT, useAppStore } from '@/store/useAppStore';
 import { getSpeciesById } from '@/data/species';
 import { getDict, interpolate } from '@/i18n';
@@ -21,11 +22,13 @@ function chunkIntoTiers(items: ShelfPlant[], size = 3): ShelfPlant[][] {
 }
 
 export function ShelfScreen() {
+  const insets = useSafeAreaInsets();
   const plants = useAppStore((s) => s.plants);
   const language = useAppStore((s) => s.language);
   const isPro = useAppStore((s) => s.isPro);
   const petModeEnabled = useAppStore((s) => s.petModeEnabled);
   const openScanModal = useAppStore((s) => s.openScanModal);
+  const openCatalogModal = useAppStore((s) => s.openCatalogModal);
   const setAddSheetOpen = useAppStore((s) => s.setAddSheetOpen);
   const setSelectedPlantId = useAppStore((s) => s.setSelectedPlantId);
   const setPaywallGate = useAppStore((s) => s.setPaywallGate);
@@ -44,8 +47,13 @@ export function ShelfScreen() {
 
   return (
     <ScrollView
+      style={{ flex: 1 }}
       showsVerticalScrollIndicator={false}
-      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[
+        styles.content,
+        { paddingBottom: 120 + Math.max(insets.bottom, 12) },
+      ]}
     >
       {/* Hero Emergency Plant Doctor Banner */}
       <LinearGradient
@@ -110,12 +118,51 @@ export function ShelfScreen() {
 
         {tiers.length === 0 ? (
           <View style={styles.emptyWrap}>
-            <PlantIllustration archetype="monstera" potColor="#C86D51" size={80} />
+            {/* Empty Waiting Wooden Shelf Illustration */}
+            <View style={styles.emptyShelfStage}>
+              <View style={styles.emptyGhostRow}>
+                <View style={styles.ghostPot}>
+                  <Ionicons name="add" size={20} color="#B8A98E" />
+                </View>
+                <View style={[styles.ghostPot, styles.ghostPotCenter]}>
+                  <Ionicons name="leaf-outline" size={26} color={COLORS.primaryMuted} />
+                </View>
+                <View style={styles.ghostPot}>
+                  <Ionicons name="add" size={20} color="#B8A98E" />
+                </View>
+              </View>
+              <View style={styles.plankWrap}>
+                <LinearGradient colors={['#E1BB8E', '#CF9F6D']} style={styles.plankTop} />
+                <LinearGradient colors={['#BA8556', '#9D6D42']} style={styles.plankFront} />
+              </View>
+            </View>
+
             <Text style={styles.emptyTitle}>{t.shelf.emptyTitle}</Text>
             <Text style={styles.emptyBody}>{t.shelf.emptyBody}</Text>
-            <Pressable style={styles.emptyBtn} onPress={handleAddPress}>
-              <Text style={styles.emptyBtnText}>{t.shelf.emptyCta}</Text>
-            </Pressable>
+
+            <View style={styles.emptyBtns}>
+              <Pressable
+                style={styles.emptyBtn}
+                onPress={() => {
+                  triggerLightHaptic();
+                  openCatalogModal();
+                }}
+              >
+                <Ionicons name="leaf" size={16} color={COLORS.white} />
+                <Text style={styles.emptyBtnText}>{t.shelf.emptyCta}</Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.emptySecondaryBtn}
+                onPress={() => {
+                  triggerLightHaptic();
+                  openScanModal('identify');
+                }}
+              >
+                <Ionicons name="camera-outline" size={16} color={COLORS.primaryDark} />
+                <Text style={styles.emptySecondaryText}>{t.shelf.emptyScanCta}</Text>
+              </Pressable>
+            </View>
           </View>
         ) : (
           <View style={styles.tiersStack}>
@@ -144,7 +191,6 @@ export function ShelfScreen() {
                             isYellowing={status.isOverdue}
                             isDrooping={status.isOverdue}
                           />
-                          {/* Health status dot / alert badge */}
                           {petModeEnabled ? (
                             <View
                               style={[
@@ -182,22 +228,14 @@ export function ShelfScreen() {
                       </Pressable>
                     );
                   })}
-                  {/* Keep 3 slots aligned evenly on partial shelves */}
                   {Array.from({ length: Math.max(0, 3 - tierPlants.length) }).map((_, i) => (
                     <View key={`empty-${i}`} style={styles.plantSlot} />
                   ))}
                 </View>
 
-                {/* Beveled 3D Wooden Plank */}
                 <View style={styles.plankWrap}>
-                  <LinearGradient
-                    colors={['#E1BB8E', '#CF9F6D']}
-                    style={styles.plankTop}
-                  />
-                  <LinearGradient
-                    colors={['#BA8556', '#9D6D42']}
-                    style={styles.plankFront}
-                  />
+                  <LinearGradient colors={['#E1BB8E', '#CF9F6D']} style={styles.plankTop} />
+                  <LinearGradient colors={['#BA8556', '#9D6D42']} style={styles.plankFront} />
                 </View>
               </View>
             ))}
@@ -206,24 +244,25 @@ export function ShelfScreen() {
       </View>
 
       {/* Friendly quick status footer */}
-      <View style={styles.hintRow}>
-        <Ionicons name="sparkles-outline" size={14} color={COLORS.primary} />
-        <Text style={styles.hintText}>
-          {plants.filter((p) => getWateringStatus(p).isOverdue).length > 0
-            ? `${plants.filter((p) => getWateringStatus(p).isOverdue).length} · ${t.shelf.thirstyBadge}`
-            : t.care.allCaughtUp}
-        </Text>
-      </View>
+      {plants.length > 0 && (
+        <View style={styles.hintRow}>
+          <Ionicons name="sparkles-outline" size={14} color={COLORS.primary} />
+          <Text style={styles.hintText}>
+            {plants.filter((p) => getWateringStatus(p).isOverdue).length > 0
+              ? `${plants.filter((p) => getWateringStatus(p).isOverdue).length} · ${t.shelf.thirstyBadge}`
+              : t.care.allCaughtUp}
+          </Text>
+        </View>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   content: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingTop: 6,
-    paddingBottom: 120,
-    gap: 14,
+    gap: 16,
   },
   heroCard: {
     borderRadius: 24,
@@ -288,9 +327,9 @@ const styles = StyleSheet.create({
   shelfContainer: {
     backgroundColor: '#F7F2E7',
     borderRadius: 24,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingTop: 18,
-    paddingBottom: 20,
+    paddingBottom: 22,
     borderWidth: 1,
     borderColor: '#EDE4D2',
     ...SHADOWS.card,
@@ -299,7 +338,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
     marginBottom: 18,
   },
   titleRow: {
@@ -448,32 +487,90 @@ const styles = StyleSheet.create({
   },
   emptyWrap: {
     alignItems: 'center',
-    paddingVertical: 26,
-    gap: 8,
+    paddingTop: 10,
+    paddingBottom: 6,
+    gap: 10,
+  },
+  emptyShelfStage: {
+    width: '100%',
+    marginBottom: 8,
+  },
+  emptyGhostRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'flex-end',
+    paddingHorizontal: 10,
+    paddingBottom: 14,
+    zIndex: 2,
+  },
+  ghostPot: {
+    width: 54,
+    height: 56,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#CBBFA7',
+    backgroundColor: 'rgba(255,255,255,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ghostPotCenter: {
+    width: 66,
+    height: 68,
+    borderColor: COLORS.sage,
+    backgroundColor: 'rgba(231,240,234,0.75)',
   },
   emptyTitle: {
     fontFamily: FONTS.serifBold,
-    fontSize: 19,
+    fontSize: 21,
     color: COLORS.text,
+    textAlign: 'center',
   },
   emptyBody: {
     fontFamily: FONTS.sans,
-    fontSize: 13,
+    fontSize: 13.5,
+    lineHeight: 20,
     color: COLORS.textSecondary,
     textAlign: 'center',
-    maxWidth: 250,
+    maxWidth: 270,
+  },
+  emptyBtns: {
+    width: '100%',
+    gap: 10,
+    marginTop: 8,
   },
   emptyBtn: {
-    backgroundColor: COLORS.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.primaryDark,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    marginTop: 8,
+    paddingVertical: 14,
   },
   emptyBtnText: {
     fontFamily: FONTS.sansBold,
-    fontSize: 13.5,
+    fontSize: 14.5,
     color: COLORS.white,
+  },
+  emptySecondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.pill,
+    paddingVertical: 13,
+    borderWidth: 1,
+    borderColor: '#D6E4DA',
+  },
+  emptySecondaryText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 14,
+    color: COLORS.primaryDark,
   },
   hintRow: {
     flexDirection: 'row',

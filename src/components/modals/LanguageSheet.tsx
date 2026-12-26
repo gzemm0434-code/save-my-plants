@@ -5,9 +5,11 @@ import { useAppStore } from '@/store/useAppStore';
 import { getDict, LANGUAGE_META } from '@/i18n';
 import { COLORS, FONTS, RADIUS } from '@/theme';
 import { OverlayContainer } from '@/components/ui/OverlayContainer';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { triggerLightHaptic } from '@/services/haptics';
 
 export function LanguageSheet() {
+  const insets = useSafeAreaInsets();
   const open = useAppStore((s) => s.languageSheetOpen);
   const language = useAppStore((s) => s.language);
   const setLanguage = useAppStore((s) => s.setLanguage);
@@ -17,8 +19,9 @@ export function LanguageSheet() {
 
   return (
     <OverlayContainer visible={open} zIndex={180} animation="fade" onRequestClose={() => setLanguageSheetOpen(false)}>
-      <Pressable style={styles.backdrop} onPress={() => setLanguageSheetOpen(false)}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => setLanguageSheetOpen(false)} />
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom + 16, 30) }]}>
           <View style={styles.handle} />
           <Text style={styles.title}>{t.header.languageTitle}</Text>
           <View style={styles.list}>
@@ -41,8 +44,8 @@ export function LanguageSheet() {
               );
             })}
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </OverlayContainer>
   );
 }

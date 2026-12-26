@@ -1,14 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  FlatList,
   Modal,
+  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppStore } from '@/store/useAppStore';
 import { ALL_SPECIES, getSpeciesCountByCategory } from '@/data/species';
 import { SYMPTOMS_GUIDE } from '@/data/symptoms';
@@ -16,10 +18,96 @@ import { getDict, interpolate } from '@/i18n';
 import { matchesSearch } from '@/utils/search';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '@/theme';
 import { PlantIllustration } from '@/components/illustrations/PlantIllustration';
-import type { PlantCategory, Species } from '@/types/models';
+import type { Language, PlantCategory, Species } from '@/types/models';
 import { triggerLightHaptic, triggerWarningHaptic } from '@/services/haptics';
 
+const ROW_HEIGHT = 70;
+const SEPARATOR_HEIGHT = 9;
+const ITEM_TOTAL_HEIGHT = ROW_HEIGHT + SEPARATOR_HEIGHT;
+
+interface SpeciesRowProps {
+  species: Species;
+  language: Language;
+  unlocked: boolean;
+  petChecksUsed: number;
+  lightLabel: string;
+  safeLabel: string;
+  toxicLabel: string;
+  oneFreeLabel: string;
+  proLabel: string;
+  onPressRow: (species: Species) => void;
+  onPressPet: (species: Species) => void;
+}
+
+const SpeciesGuideRow = memo(function SpeciesGuideRow({
+  species,
+  language,
+  unlocked,
+  petChecksUsed,
+  lightLabel,
+  safeLabel,
+  toxicLabel,
+  oneFreeLabel,
+  proLabel,
+  onPressRow,
+  onPressPet,
+}: SpeciesRowProps) {
+  const isSafe = species.petSafeCats && species.petSafeDogs;
+
+  return (
+    <Pressable style={styles.speciesRow} onPress={() => onPressRow(species)}>
+      <View style={styles.speciesThumb}>
+        <PlantIllustration
+          archetype={species.visualArchetype}
+          potColor={species.defaultPotColor}
+          bloomColor={species.bloomColor}
+          size={42}
+        />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.speciesName} numberOfLines={1}>
+          {species.commonName[language]}
+        </Text>
+        <Text style={styles.speciesMeta} numberOfLines={1}>
+          💧 {species.wateringDays}d · {lightLabel}
+        </Text>
+      </View>
+
+      <Pressable
+        hitSlop={6}
+        style={[
+          styles.petBadge,
+          unlocked
+            ? isSafe
+              ? styles.petSafePill
+              : styles.petToxicPill
+            : styles.petFreePill,
+        ]}
+        onPress={(e) => {
+          e.stopPropagation();
+          onPressPet(species);
+        }}
+      >
+        <Text
+          style={[
+            styles.petBadgeText,
+            unlocked && { color: isSafe ? COLORS.primaryDark : COLORS.danger },
+          ]}
+        >
+          🐾 {unlocked ? (isSafe ? safeLabel : toxicLabel) : petChecksUsed === 0 ? oneFreeLabel : proLabel}
+        </Text>
+        {!unlocked && petChecksUsed > 0 && (
+          <Ionicons name="lock-closed" size={10} color={COLORS.amber} />
+        )}
+      </Pressable>
+    </Pressable>
+  );
+});
+
+const RowSeparator = () => <View style={{ height: SEPARATOR_HEIGHT }} />;
+
 export function GuideScreen() {
+  const insets = useSafeAreaInsets();
   const language = useAppStore((s) => s.language);
   const isPro = useAppStore((s) => s.isPro);
   const petChecksUsed = useAppStore((s) => s.petChecksUsed);
@@ -30,36 +118,95 @@ export function GuideScreen() {
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [category, setCategory] = useState<'all' | PlantCategory>('all');
   const [previewSpecies, setPreviewSpecies] = useState<Species | null>(null);
 
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query), 150);
+    return () => clearTimeout(timer);
+  }, [query]);
+
   const t = getDict(language);
-  const counts = getSpeciesCountByCategory();
+  const counts = useMemo(() => getSpeciesCountByCategory(), []);
 
   const filtered = useMemo(() => {
     return ALL_SPECIES.filter((s) => {
       if (category !== 'all' && s.category !== category) return false;
+      if (!debouncedQuery.trim()) return true;
       return matchesSearch(
         [s.commonName.en, s.commonName.tr, s.commonName.es, s.commonName.de, s.botanicalName, ...s.searchTags],
-        query,
+        debouncedQuery,
       );
     });
-  }, [category, query]);
+  }, [category, debouncedQuery]);
 
-  const handlePetBadgePress = (species: Species) => {
+  const revealedSet = useMemo(() => new Set(revealedPetSpeciesIds), [revealedPetSpeciesIds]);
+
+  const handleRowPress = useCallback((species: Species) => {
     triggerLightHaptic();
-    const ok = revealPetSafety(species.id);
-    if (!ok) {
-      setPreviewSpecies(null);
-      triggerWarningHaptic();
-      return;
-    }
     setPreviewSpecies(species);
-  };
+  }, []);
 
-  return (
-    <View style={{ flex: 1 }}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+  const handlePetBadgePress = useCallback(
+    (species: Species) => {
+      triggerLightHaptic();
+      const ok = revealPetSafety(species.id);
+      if (!ok) {
+        setPreviewSpecies(null);
+        triggerWarningHaptic();
+        return;
+      }
+      setPreviewSpecies(species);
+    },
+    [revealPetSafety],
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: Species }) => (
+      <SpeciesGuideRow
+        species={item}
+        language={language}
+        unlocked={isPro || revealedSet.has(item.id)}
+        petChecksUsed={petChecksUsed}
+        lightLabel={t.options.light[item.idealLight]}
+        safeLabel={t.detail.safe}
+        toxicLabel={t.detail.toxic}
+        oneFreeLabel={t.guide.oneFreePill}
+        proLabel={t.guide.proPill}
+        onPressRow={handleRowPress}
+        onPressPet={handlePetBadgePress}
+      />
+    ),
+    [
+      language,
+      isPro,
+      revealedSet,
+      petChecksUsed,
+      t.options.light,
+      t.detail.safe,
+      t.detail.toxic,
+      t.guide.oneFreePill,
+      t.guide.proPill,
+      handleRowPress,
+      handlePetBadgePress,
+    ],
+  );
+
+  const keyExtractor = useCallback((item: Species) => item.id, []);
+
+  const getItemLayout = useCallback(
+    (_: ArrayLike<Species> | null | undefined, index: number) => ({
+      length: ITEM_TOTAL_HEIGHT,
+      offset: ITEM_TOTAL_HEIGHT * index,
+      index,
+    }),
+    [],
+  );
+
+  const headerNode = useMemo(
+    () => (
+      <View style={styles.headerBlock}>
         <View>
           <Text style={styles.title}>{t.guide.title}</Text>
           <Text style={styles.subtitle}>{t.guide.subtitle}</Text>
@@ -75,7 +222,7 @@ export function GuideScreen() {
                   style={styles.symptomTop}
                   onPress={() => {
                     triggerLightHaptic();
-                    setExpandedId(expanded ? null : item.id);
+                    setExpandedId((prev) => (prev === item.id ? null : item.id));
                   }}
                 >
                   <View style={styles.symptomIcon}>
@@ -131,9 +278,11 @@ export function GuideScreen() {
             placeholder={t.guide.searchPlaceholder}
             placeholderTextColor={COLORS.textMuted}
             style={styles.searchInput}
+            returnKeyType="search"
+            autoCorrect={false}
           />
           {query.length > 0 && (
-            <Pressable onPress={() => setQuery('')}>
+            <Pressable hitSlop={8} onPress={() => setQuery('')}>
               <Ionicons name="close-circle" size={18} color={COLORS.textMuted} />
             </Pressable>
           )}
@@ -162,97 +311,47 @@ export function GuideScreen() {
             );
           })}
         </View>
+      </View>
+    ),
+    [t, counts, expandedId, language, query, category, openScanModal],
+  );
 
-        {/* Searchable 100-Species List with Pet Safety Pills */}
-        <View style={styles.speciesList}>
-          {filtered.map((species) => {
-            const unlocked = isPro || revealedPetSpeciesIds.includes(species.id);
-            const isSafe = species.petSafeCats && species.petSafeDogs;
-            const lightShort =
-              species.idealLight === 'low'
-                ? 'low'
-                : species.idealLight === 'direct_sun'
-                  ? 'sun'
-                  : 'indirect';
+  return (
+    <View style={{ flex: 1 }}>
+      <FlatList
+        data={filtered}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        ItemSeparatorComponent={RowSeparator}
+        ListHeaderComponent={headerNode}
+        ListEmptyComponent={<Text style={styles.emptyText}>{t.catalog.noResults}</Text>}
+        getItemLayout={getItemLayout}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        updateCellsBatchingPeriod={50}
+        removeClippedSubviews={Platform.OS === 'android'}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        style={{ flex: 1 }}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: 120 + Math.max(insets.bottom, 12) },
+        ]}
+      />
 
-            return (
-              <Pressable
-                key={species.id}
-                style={styles.speciesRow}
-                onPress={() => {
-                  triggerLightHaptic();
-                  setPreviewSpecies(species);
-                }}
-              >
-                <View style={styles.speciesThumb}>
-                  <PlantIllustration
-                    archetype={species.visualArchetype}
-                    potColor={species.defaultPotColor}
-                    bloomColor={species.bloomColor}
-                    size={42}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.speciesName} numberOfLines={1}>
-                    {species.commonName[language]}
-                  </Text>
-                  <Text style={styles.speciesMeta}>
-                    💧 {species.wateringDays}d · {lightShort}
-                  </Text>
-                </View>
-
-                <Pressable
-                  style={[
-                    styles.petBadge,
-                    unlocked
-                      ? isSafe
-                        ? styles.petSafePill
-                        : styles.petToxicPill
-                      : styles.petFreePill,
-                  ]}
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    handlePetBadgePress(species);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.petBadgeText,
-                      unlocked && { color: isSafe ? COLORS.primaryDark : COLORS.danger },
-                    ]}
-                  >
-                    🐾{' '}
-                    {unlocked
-                      ? isSafe
-                        ? t.detail.safe
-                        : t.detail.toxic
-                      : petChecksUsed === 0
-                        ? t.guide.oneFreePill
-                        : t.guide.proPill}
-                  </Text>
-                  {!unlocked && petChecksUsed > 0 && (
-                    <Ionicons name="lock-closed" size={10} color={COLORS.amber} />
-                  )}
-                </Pressable>
-              </Pressable>
-            );
-          })}
-          {filtered.length === 0 && (
-            <Text style={styles.emptyText}>{t.catalog.noResults}</Text>
-          )}
-        </View>
-      </ScrollView>
-
-      {/* Quick Species Care Preview Modal */}
+      {/* Quick Species Care Preview Modal (sibling backdrop prevents gesture blocking) */}
       <Modal
         visible={Boolean(previewSpecies)}
         transparent
         animationType="fade"
         onRequestClose={() => setPreviewSpecies(null)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setPreviewSpecies(null)}>
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPreviewSpecies(null)} />
           {previewSpecies && (
-            <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalCard}>
               <View style={styles.modalTop}>
                 <View style={styles.modalThumb}>
                   <PlantIllustration
@@ -274,7 +373,7 @@ export function GuideScreen() {
 
               <Text style={styles.modalTip}>{previewSpecies.careTip[language]}</Text>
 
-              {isPro || revealedPetSpeciesIds.includes(previewSpecies.id) ? (
+              {isPro || revealedSet.has(previewSpecies.id) ? (
                 <View
                   style={[
                     styles.modalPetBox,
@@ -315,9 +414,9 @@ export function GuideScreen() {
               >
                 <Text style={styles.modalAddText}>{t.guide.addFromGuide}</Text>
               </Pressable>
-            </Pressable>
+            </View>
           )}
-        </Pressable>
+        </View>
       </Modal>
     </View>
   );
@@ -325,10 +424,12 @@ export function GuideScreen() {
 
 const styles = StyleSheet.create({
   content: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingTop: 6,
-    paddingBottom: 120,
+  },
+  headerBlock: {
     gap: 14,
+    paddingBottom: 14,
   },
   title: {
     fontFamily: FONTS.serifBold,
@@ -467,16 +568,14 @@ const styles = StyleSheet.create({
   filterTextActive: {
     color: COLORS.white,
   },
-  speciesList: {
-    gap: 9,
-  },
   speciesRow: {
+    height: ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     backgroundColor: COLORS.card,
     borderRadius: RADIUS.lg,
-    padding: 10,
+    paddingHorizontal: 10,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
@@ -506,6 +605,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: RADIUS.pill,
+    flexShrink: 0,
   },
   petFreePill: {
     backgroundColor: COLORS.amberSoft,

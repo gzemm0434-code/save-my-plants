@@ -6,9 +6,11 @@ import { useAppStore } from '@/store/useAppStore';
 import { getDict } from '@/i18n';
 import { COLORS, FONTS, RADIUS } from '@/theme';
 import { OverlayContainer } from '@/components/ui/OverlayContainer';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { triggerLightHaptic } from '@/services/haptics';
 
 export function AddActionSheet() {
+  const insets = useSafeAreaInsets();
   const open = useAppStore((s) => s.addSheetOpen);
   const language = useAppStore((s) => s.language);
   const setAddSheetOpen = useAppStore((s) => s.setAddSheetOpen);
@@ -20,8 +22,9 @@ export function AddActionSheet() {
   return (
     <OverlayContainer visible={open} zIndex={110} animation="slide" onRequestClose={() => setAddSheetOpen(false)}>
       <BlurView intensity={22} tint="dark" style={styles.blur}>
-        <Pressable style={styles.backdrop} onPress={() => setAddSheetOpen(false)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+        <View style={styles.backdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setAddSheetOpen(false)} />
+          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom + 18, 34) }]}>
             <View style={styles.handle} />
             <Text style={styles.title}>{t.addSheet.title}</Text>
             <Text style={styles.subtitle}>{t.addSheet.subtitle}</Text>
@@ -59,8 +62,8 @@ export function AddActionSheet() {
               </View>
               <Ionicons name="arrow-forward" size={18} color={COLORS.textSecondary} />
             </Pressable>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </BlurView>
     </OverlayContainer>
   );

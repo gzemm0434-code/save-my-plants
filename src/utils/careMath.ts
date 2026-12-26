@@ -54,7 +54,7 @@ export function getCareSummary(plants: ShelfPlant[], now = Date.now()) {
     const s = getWateringStatus(p, now);
     return s.isOverdue || s.isDueToday;
   });
-  const totalTasksToday = plants.length + activeCheckups.length;
+  const totalTasksToday = plants.length;
   const doneTasksToday = wateredTodayCount;
 
   return {

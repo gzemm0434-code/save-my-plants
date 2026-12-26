@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppStore } from '@/store/useAppStore';
 import { getSpeciesById } from '@/data/species';
 import { getDict, interpolate } from '@/i18n';
@@ -21,6 +22,7 @@ import { triggerLightHaptic, triggerSuccessHaptic, triggerWarningHaptic } from '
 import { cancelScheduledNotification } from '@/services/notifications';
 
 export function PlantDetailSheet() {
+  const insets = useSafeAreaInsets();
   const selectedPlantId = useAppStore((s) => s.selectedPlantId);
   const plants = useAppStore((s) => s.plants);
   const language = useAppStore((s) => s.language);
@@ -85,8 +87,9 @@ export function PlantDetailSheet() {
 
   return (
     <OverlayContainer visible zIndex={120} animation="slide" onRequestClose={() => setSelectedPlantId(null)}>
-      <Pressable style={styles.backdrop} onPress={() => setSelectedPlantId(null)}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => setSelectedPlantId(null)} />
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <View style={styles.handle} />
 
           <View style={styles.topRow}>
@@ -114,7 +117,12 @@ export function PlantDetailSheet() {
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollBody}>
+          <ScrollView
+            style={{ flexShrink: 1 }}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scrollBody}
+          >
             {/* Watering Status + Primary CTA */}
             <View style={styles.waterRow}>
               <View style={styles.waterStat}>
@@ -330,8 +338,8 @@ export function PlantDetailSheet() {
               <Text style={styles.removeText}>{t.detail.removeBtn}</Text>
             </Pressable>
           </ScrollView>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </OverlayContainer>
   );
 }
@@ -702,8 +710,10 @@ const styles = StyleSheet.create({
   },
   potRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   potSwatchOuter: {
     width: 40,

@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Animated, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -19,6 +19,7 @@ import { configureLocalNotifications } from '@/services/notifications';
 import { checkProEntitlement, initializeSubscriptions } from '@/services/subscription';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { FloatingTabBar } from '@/components/layout/FloatingTabBar';
+import { WelcomeScreen } from '@/screens/WelcomeScreen';
 import { ShelfScreen } from '@/screens/ShelfScreen';
 import { CareScreen } from '@/screens/CareScreen';
 import { GuideScreen } from '@/screens/GuideScreen';
@@ -33,8 +34,22 @@ import { PaywallGateModal } from '@/components/modals/PaywallGateModal';
 import { ToastBanner } from '@/components/modals/ToastBanner';
 
 function AppContent() {
+  const hasCompletedOnboarding = useAppStore((s) => s.hasCompletedOnboarding);
+  const completeOnboarding = useAppStore((s) => s.completeOnboarding);
   const activeTab = useAppStore((s) => s.activeTab);
   const setProStatus = useAppStore((s) => s.setProStatus);
+  const [hydrated, setHydrated] = useState(() => useAppStore.persist.hasHydrated());
+  const fadeAnim = useState(() => new Animated.Value(1))[0];
+
+  useEffect(() => {
+    const unsub = useAppStore.persist.onFinishHydration(() => {
+      setHydrated(true);
+    });
+    if (useAppStore.persist.hasHydrated()) {
+      setHydrated(true);
+    }
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     configureLocalNotifications();
@@ -44,8 +59,41 @@ function AppContent() {
     });
   }, [setProStatus]);
 
+  const handleGetStarted = () => {
+    Animated.timing(fadeAnim, {
+      toValue: 0,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => {
+      completeOnboarding();
+      fadeAnim.setValue(0);
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 280,
+        useNativeDriver: true,
+      }).start();
+    });
+  };
+
+  if (!hydrated) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator color={COLORS.primary} size="large" />
+      </View>
+    );
+  }
+
+  if (!hasCompletedOnboarding) {
+    return (
+      <Animated.View style={[styles.root, { opacity: fadeAnim }]}>
+        <StatusBar style="dark" />
+        <WelcomeScreen onGetStarted={handleGetStarted} />
+      </Animated.View>
+    );
+  }
+
   return (
-    <View style={styles.root}>
+    <Animated.View style={[styles.root, { opacity: fadeAnim }]}>
       <SafeAreaView style={styles.root} edges={['top']}>
         <StatusBar style="dark" />
         <AppHeader />
@@ -69,7 +117,7 @@ function AppContent() {
       <LanguageSheet />
       <PaywallGateModal />
       <ToastBanner />
-    </View>
+    </Animated.View>
   );
 }
 

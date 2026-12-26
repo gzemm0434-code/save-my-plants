@@ -20,15 +20,16 @@ export function AppHeader() {
   const petLabel = petModeEnabled
     ? t.header.petModeOn
     : isPro
-      ? t.header.petMode
+      ? t.header.petModeShort
       : petChecksUsed === 0
         ? t.header.petModeOneFree
-        : t.header.petMode;
+        : t.header.petModeShort;
 
   return (
     <View style={styles.container}>
       <Pressable
         style={styles.brandRow}
+        hitSlop={6}
         onPress={() => {
           triggerLightHaptic();
           setActiveTab('shelf');
@@ -40,7 +41,7 @@ export function AppHeader() {
             <Ionicons name="add" size={8} color={COLORS.white} />
           </View>
         </View>
-        <Text style={styles.brandText} numberOfLines={1}>
+        <Text style={styles.brandText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
           {t.brand}
         </Text>
       </Pressable>
@@ -48,6 +49,7 @@ export function AppHeader() {
       <View style={styles.actions}>
         <Pressable
           style={styles.pill}
+          hitSlop={4}
           onPress={() => {
             triggerLightHaptic();
             setLanguageSheetOpen(true);
@@ -64,6 +66,7 @@ export function AppHeader() {
             petModeEnabled && styles.petPillActive,
             !isPro && petChecksUsed > 0 && styles.petPillLocked,
           ]}
+          hitSlop={4}
           onPress={() => {
             triggerLightHaptic();
             togglePetMode();
@@ -87,16 +90,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 10,
-    gap: 8,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 14,
+    gap: 12,
   },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 9,
     flexShrink: 1,
+    minWidth: 0,
   },
   logoBox: {
     width: 30,
@@ -105,6 +109,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   logoPlus: {
     position: 'absolute',
@@ -121,21 +126,23 @@ const styles = StyleSheet.create({
   },
   brandText: {
     fontFamily: FONTS.sansBold,
-    fontSize: 15,
+    fontSize: 15.5,
     color: COLORS.text,
     letterSpacing: -0.2,
+    flexShrink: 1,
   },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+    flexShrink: 0,
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.primarySoft,
     borderWidth: 1,
@@ -154,7 +161,7 @@ const styles = StyleSheet.create({
   },
   pillText: {
     fontFamily: FONTS.sansSemi,
-    fontSize: 11,
+    fontSize: 11.5,
     color: COLORS.text,
   },
   petTextActive: {

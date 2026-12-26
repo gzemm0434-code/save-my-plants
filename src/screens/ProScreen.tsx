@@ -5,12 +5,12 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppStore } from '@/store/useAppStore';
 import { getDict } from '@/i18n';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '@/theme';
@@ -29,6 +29,7 @@ import {
 } from '@/services/haptics';
 
 export function ProScreen() {
+  const insets = useSafeAreaInsets();
   const language = useAppStore((s) => s.language);
   const isPro = useAppStore((s) => s.isPro);
   const activePlan = useAppStore((s) => s.activePlan);
@@ -37,7 +38,6 @@ export function ProScreen() {
   const showToast = useAppStore((s) => s.showToast);
 
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('yearly');
-  const [freeTrialOn, setFreeTrialOn] = useState(true);
   const [purchasing, setPurchasing] = useState(false);
 
   const t = getDict(language);
@@ -62,7 +62,7 @@ export function ProScreen() {
     if (purchasing) return;
     triggerLightHaptic();
     setPurchasing(true);
-    const canTrial = freeTrialOn && selectedPlan === 'yearly';
+    const canTrial = selectedPlan === 'yearly';
     try {
       const res = await purchasePlan(selectedPlan);
       if (res.ok) {
@@ -97,23 +97,29 @@ export function ProScreen() {
     }
   };
 
-  const rows = [
-    [t.pro.featShelf, t.pro.featShelfFree, t.pro.featShelfPro],
-    [t.pro.featPet, t.pro.featPetFree, t.pro.featPetPro],
-    [t.pro.featPetMode, t.pro.featPetModeFree, t.pro.featPetModePro],
-    [t.pro.featRescue, t.pro.featRescueFree, t.pro.featRescuePro],
-  ];
-
   const planMeta = (id: PlanId) =>
-    id === 'yearly'
-      ? { title: t.pro.yearlyTitle, sub: t.pro.yearlySub, badge: t.pro.bestValue }
+    id === 'weekly'
+      ? { title: t.pro.weeklyTitle, sub: t.pro.weeklySub, cta: t.pro.weeklyCta }
       : id === 'monthly'
-        ? { title: t.pro.monthlyTitle, sub: t.pro.monthlySub }
-        : { title: t.pro.weeklyTitle, sub: t.pro.weeklySub };
+        ? { title: t.pro.monthlyTitle, sub: t.pro.monthlySub, cta: t.pro.monthlyCta }
+        : {
+            title: t.pro.yearlyTitle,
+            sub: t.pro.yearlySub,
+            cta: t.pro.yearlyCta,
+            bestBadge: t.pro.bestValue,
+            trialBadge: t.pro.yearlyTrialBadge,
+          };
 
   return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-      {/* Hero Banner */}
+    <ScrollView
+      style={{ flex: 1 }}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={[
+        styles.content,
+        { paddingBottom: 120 + Math.max(insets.bottom, 12) },
+      ]}
+    >
+      {/* Compact Hero Header */}
       <LinearGradient colors={['#2E6042', '#1C412C']} style={styles.heroCard}>
         <Text style={styles.crown}>👑</Text>
         <Text style={styles.heroTitle}>{isPro ? t.pro.activeTitle : t.pro.heroTitle}</Text>
@@ -129,9 +135,9 @@ export function ProScreen() {
             </Text>
           </View>
           {trialActive && (
-            <View style={styles.trialBadge}>
+            <View style={styles.trialActiveBadge}>
               <Ionicons name="sparkles" size={14} color={COLORS.primary} />
-              <Text style={styles.trialBadgeText}>{t.pro.trialBadge}</Text>
+              <Text style={styles.trialActiveText}>{t.pro.trialBadge}</Text>
             </View>
           )}
           <Pressable
@@ -143,68 +149,54 @@ export function ProScreen() {
         </View>
       ) : (
         <>
-          {/* Feature Comparison Table */}
-          <View style={styles.tableCard}>
-            <View style={styles.tableHeader}>
-              <Text style={[styles.colHead, { flex: 1.5 }]}>{t.pro.colFeature}</Text>
-              <Text style={[styles.colHead, { flex: 0.75, textAlign: 'center' }]}>{t.pro.colFree}</Text>
-              <Text style={[styles.colHead, { flex: 0.9, textAlign: 'right', color: COLORS.text }]}>
-                {t.pro.colPro} 👑
-              </Text>
-            </View>
-            {rows.map(([feat, freeVal, proVal], idx) => (
-              <View
-                key={feat}
-                style={[styles.tableRow, idx === rows.length - 1 && { borderBottomWidth: 0 }]}
-              >
-                <Text style={[styles.cellFeat, { flex: 1.5 }]}>{feat}</Text>
-                <Text style={[styles.cellFree, { flex: 0.75, textAlign: 'center' }]}>{freeVal}</Text>
-                <Text style={[styles.cellPro, { flex: 0.9, textAlign: 'right' }]}>{proVal}</Text>
-              </View>
-            ))}
-          </View>
-
-          {/* 3-Day Free Trial Toggle (Yearly Plan) */}
-          <View style={styles.trialRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.trialTitle}>{t.pro.trialTitle}</Text>
-              <Text style={styles.trialSub}>{t.pro.trialSub}</Text>
-            </View>
-            <Switch
-              value={freeTrialOn}
-              onValueChange={(v) => {
-                triggerLightHaptic();
-                setFreeTrialOn(v);
-              }}
-              trackColor={{ false: '#D4CFC2', true: COLORS.primaryDark }}
-              thumbColor={COLORS.white}
-            />
-          </View>
-
-          {/* 3 Subscription Plans (Paid directly via App Store / Google Play) */}
+          {/* Strictly ordered 3 plan cards: Weekly -> Monthly -> Yearly (3-Day Free Trial inside Yearly) */}
           <View style={styles.plans}>
             {SUBSCRIPTION_PLANS.map((plan) => {
               const info = planMeta(plan.id);
               const selected = selectedPlan === plan.id;
               const isYearly = plan.id === 'yearly';
+
               return (
                 <Pressable
                   key={plan.id}
-                  style={[styles.planCard, selected && styles.planCardActive]}
+                  style={[
+                    styles.planCard,
+                    isYearly && styles.planCardYearly,
+                    selected && styles.planCardActive,
+                  ]}
                   onPress={() => {
                     triggerLightHaptic();
                     setSelectedPlan(plan.id);
                   }}
                 >
-                  {info.badge && (
+                  {isYearly && info.bestBadge && (
                     <View style={styles.bestBadge}>
-                      <Text style={styles.bestBadgeText}>{info.badge}</Text>
+                      <Text style={styles.bestBadgeText}>{info.bestBadge}</Text>
                     </View>
                   )}
-                  <View style={{ flex: 1, paddingRight: 10 }}>
-                    <Text style={styles.planTitle}>{info.title}</Text>
-                    <Text style={styles.planSub}>{info.sub}</Text>
+
+                  <View style={styles.planLeft}>
+                    <View style={styles.radioRow}>
+                      <View style={[styles.radioOuter, selected && styles.radioOuterActive]}>
+                        {selected && <View style={styles.radioInner} />}
+                      </View>
+                      <Text style={[styles.planTitle, isYearly && styles.yearlyTitle]}>
+                        {info.title}
+                      </Text>
+                    </View>
+
+                    {isYearly && info.trialBadge && (
+                      <View style={styles.inlineTrialPill}>
+                        <Ionicons name="sparkles" size={11} color={COLORS.primaryDark} />
+                        <Text style={styles.inlineTrialText}>{info.trialBadge}</Text>
+                      </View>
+                    )}
+
+                    <Text style={[styles.planSub, isYearly && styles.yearlySub]}>
+                      {info.sub}
+                    </Text>
                   </View>
+
                   <Text style={[styles.planPrice, isYearly && styles.yearlyPriceProminent]}>
                     {plan.priceLabel}
                   </Text>
@@ -221,11 +213,7 @@ export function ProScreen() {
             {purchasing ? (
               <ActivityIndicator color={COLORS.white} />
             ) : (
-              <Text style={styles.ctaText}>
-                {freeTrialOn && selectedPlan === 'yearly'
-                  ? t.pro.startTrialCta
-                  : t.pro.continueCta}
-              </Text>
+              <Text style={styles.ctaText}>{planMeta(selectedPlan).cta}</Text>
             )}
           </Pressable>
 
@@ -253,155 +241,158 @@ export function ProScreen() {
 
 const styles = StyleSheet.create({
   content: {
-    paddingHorizontal: 16,
-    paddingTop: 6,
-    paddingBottom: 120,
-    gap: 14,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    gap: 18,
   },
   heroCard: {
     borderRadius: 24,
-    paddingVertical: 24,
-    paddingHorizontal: 20,
+    paddingVertical: 26,
+    paddingHorizontal: 22,
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     ...SHADOWS.card,
   },
   crown: {
-    fontSize: 32,
+    fontSize: 34,
   },
   heroTitle: {
     fontFamily: FONTS.serifBold,
-    fontSize: 24,
+    fontSize: 25,
     color: COLORS.white,
     textAlign: 'center',
   },
   heroSub: {
     fontFamily: FONTS.sans,
     fontSize: 13.5,
-    color: 'rgba(255,255,255,0.86)',
+    lineHeight: 19,
+    color: 'rgba(255,255,255,0.88)',
     textAlign: 'center',
-  },
-  tableCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 22,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    ...SHADOWS.card,
-  },
-  tableHeader: {
-    flexDirection: 'row',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F0ECE2',
-  },
-  colHead: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-    color: COLORS.textSecondary,
-  },
-  tableRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 13,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F4F0E7',
-  },
-  cellFeat: {
-    fontFamily: FONTS.sansMedium,
-    fontSize: 13,
-    color: COLORS.text,
-  },
-  cellFree: {
-    fontFamily: FONTS.sans,
-    fontSize: 12.5,
-    color: COLORS.textMuted,
-  },
-  cellPro: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 12.5,
-    color: COLORS.primary,
-  },
-  trialRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.primarySoft,
-    borderRadius: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  trialTitle: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 14.5,
-    color: COLORS.text,
-  },
-  trialSub: {
-    fontFamily: FONTS.sans,
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    marginTop: 1,
+    maxWidth: 280,
   },
   plans: {
-    gap: 10,
+    gap: 12,
+    marginTop: 4,
   },
   planCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.card,
-    borderRadius: 18,
+    borderRadius: 20,
     paddingHorizontal: 16,
     paddingVertical: 16,
     borderWidth: 1.5,
     borderColor: COLORS.border,
     position: 'relative',
+    gap: 12,
+  },
+  planCardYearly: {
+    paddingTop: 20,
+    paddingBottom: 18,
+    backgroundColor: '#FCFDFC',
   },
   planCardActive: {
     borderColor: COLORS.primaryDark,
     borderWidth: 2,
-    backgroundColor: '#FBFDFB',
+    backgroundColor: '#F5FAF6',
+    ...SHADOWS.card,
   },
   bestBadge: {
     position: 'absolute',
-    top: -10,
-    right: 14,
+    top: -11,
+    right: 16,
     backgroundColor: COLORS.terracotta,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
   },
   bestBadgeText: {
     fontFamily: FONTS.sansBold,
     fontSize: 9.5,
     color: COLORS.white,
-    letterSpacing: 0.4,
+    letterSpacing: 0.45,
+  },
+  planLeft: {
+    flex: 1,
+    gap: 4,
+  },
+  radioRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  radioOuter: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#C5C0B4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOuterActive: {
+    borderColor: COLORS.primaryDark,
+  },
+  radioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: COLORS.primaryDark,
   },
   planTitle: {
     fontFamily: FONTS.sansBold,
-    fontSize: 15,
+    fontSize: 15.5,
     color: COLORS.text,
+  },
+  yearlyTitle: {
+    fontSize: 16.5,
+  },
+  inlineTrialPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    backgroundColor: COLORS.primarySoft,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+    marginLeft: 30,
+    marginTop: 2,
+  },
+  inlineTrialText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 10,
+    letterSpacing: 0.3,
+    color: COLORS.primaryDark,
   },
   planSub: {
     fontFamily: FONTS.sans,
-    fontSize: 12,
+    fontSize: 12.5,
     color: COLORS.textSecondary,
-    marginTop: 2,
+    marginLeft: 30,
+  },
+  yearlySub: {
+    fontFamily: FONTS.sansMedium,
+    color: COLORS.text,
   },
   planPrice: {
     fontFamily: FONTS.sansBold,
     fontSize: 15.5,
     color: COLORS.text,
+    flexShrink: 0,
   },
   yearlyPriceProminent: {
-    fontSize: 19,
+    fontSize: 20,
     color: COLORS.primaryDark,
   },
   ctaBtn: {
     backgroundColor: COLORS.primaryDark,
     borderRadius: RADIUS.pill,
-    paddingVertical: 16,
+    paddingVertical: 17,
+    paddingHorizontal: 18,
     alignItems: 'center',
     marginTop: 2,
+    ...SHADOWS.card,
   },
   ctaText: {
     fontFamily: FONTS.sansBold,
@@ -424,7 +415,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: COLORS.textMuted,
     textAlign: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
   },
   legalRow: {
     flexDirection: 'row',
@@ -432,7 +423,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexWrap: 'wrap',
     gap: 10,
-    paddingVertical: 4,
+    paddingVertical: 2,
   },
   legalLink: {
     fontFamily: FONTS.sansSemi,
@@ -467,7 +458,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: COLORS.primaryDark,
   },
-  trialBadge: {
+  trialActiveBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
@@ -477,7 +468,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: RADIUS.pill,
   },
-  trialBadgeText: {
+  trialActiveText: {
     fontFamily: FONTS.sansBold,
     fontSize: 12,
     color: COLORS.primaryDark,
