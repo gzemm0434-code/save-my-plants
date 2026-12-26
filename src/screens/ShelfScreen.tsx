@@ -63,7 +63,7 @@ export function ShelfScreen() {
             style={styles.heroBtn}
             onPress={() => {
               triggerLightHaptic();
-              openScanModal();
+              openScanModal('diagnose');
             }}
           >
             <Text style={styles.heroBtnText}>📸 {t.shelf.heroCta}</Text>

@@ -5,6 +5,8 @@ import type {
   GateReason,
   Language,
   PlanId,
+  PotColorHex,
+  ScanMode,
   ShelfPlant,
   TabId,
   ToastMessage,
@@ -33,14 +35,13 @@ interface AppState {
   selectedPlantId: string | null;
   addSheetOpen: boolean;
   scanModalOpen: boolean;
+  scanMode: ScanMode;
   scanPresetSpeciesId: string | undefined;
   catalogModalOpen: boolean;
   setupSpeciesId: string | null;
   setupCustomName: string | null;
   paywallGate: GateReason | null;
   languageSheetOpen: boolean;
-  checkoutOpen: boolean;
-  selectedPlanForCheckout: PlanId;
   toast: ToastMessage | null;
 
   // Actions
@@ -48,7 +49,7 @@ interface AppState {
   setActiveTab: (tab: TabId) => void;
   setSelectedPlantId: (id: string | null) => void;
   setAddSheetOpen: (open: boolean) => void;
-  openScanModal: (presetSpeciesId?: string) => void;
+  openScanModal: (mode?: ScanMode, presetSpeciesId?: string) => void;
   closeScanModal: () => void;
   openCatalogModal: () => void;
   closeCatalogModal: () => void;
@@ -56,8 +57,6 @@ interface AppState {
   closePlantSetup: () => void;
   setPaywallGate: (reason: GateReason | null) => void;
   setLanguageSheetOpen: (open: boolean) => void;
-  openCheckout: (plan: PlanId, withTrial: boolean) => void;
-  closeCheckout: () => void;
   showToast: (message: string, emoji?: string, tone?: ToastMessage['tone']) => void;
   dismissToast: () => void;
 
@@ -68,6 +67,7 @@ interface AppState {
     plantId?: string;
   };
   removePlant: (id: string) => void;
+  updatePlantPotColor: (id: string, potColor: PotColorHex) => void;
   markWateredToday: (id: string) => void;
   toggleRescueStep: (plantId: string, stepId: string) => void;
   completeFollowUpCheck: (plantId: string) => void;
@@ -77,9 +77,7 @@ interface AppState {
   canRevealPetSafety: (speciesId: string) => boolean;
   revealPetSafety: (speciesId: string) => boolean;
   togglePetMode: () => boolean;
-  activatePro: (plan: PlanId, trial: boolean) => void;
-  setDevPro: (enabled: boolean) => void;
-  resetPetChecks: () => void;
+  setProStatus: (enabled: boolean, plan?: PlanId | null, trial?: boolean) => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -99,37 +97,39 @@ export const useAppStore = create<AppState>()(
       selectedPlantId: null,
       addSheetOpen: false,
       scanModalOpen: false,
+      scanMode: 'diagnose',
       scanPresetSpeciesId: undefined,
       catalogModalOpen: false,
       setupSpeciesId: null,
       setupCustomName: null,
       paywallGate: null,
       languageSheetOpen: false,
-      checkoutOpen: false,
-      selectedPlanForCheckout: 'yearly',
       toast: null,
 
       setLanguage: (language) => set({ language, languageSheetOpen: false }),
       setActiveTab: (activeTab) => set({ activeTab }),
       setSelectedPlantId: (selectedPlantId) => set({ selectedPlantId }),
       setAddSheetOpen: (addSheetOpen) => set({ addSheetOpen }),
-      openScanModal: (presetSpeciesId) =>
-        set({ addSheetOpen: false, scanModalOpen: true, scanPresetSpeciesId: presetSpeciesId }),
+      openScanModal: (mode = 'diagnose', presetSpeciesId) =>
+        set({
+          addSheetOpen: false,
+          scanModalOpen: true,
+          scanMode: mode,
+          scanPresetSpeciesId: presetSpeciesId,
+        }),
       closeScanModal: () => set({ scanModalOpen: false, scanPresetSpeciesId: undefined }),
       openCatalogModal: () => set({ addSheetOpen: false, catalogModalOpen: true }),
       closeCatalogModal: () => set({ catalogModalOpen: false }),
       openPlantSetup: (speciesId, customName) =>
         set({
           catalogModalOpen: false,
+          scanModalOpen: false,
           setupSpeciesId: speciesId,
           setupCustomName: customName ?? null,
         }),
       closePlantSetup: () => set({ setupSpeciesId: null, setupCustomName: null }),
       setPaywallGate: (paywallGate) => set({ paywallGate }),
       setLanguageSheetOpen: (languageSheetOpen) => set({ languageSheetOpen }),
-      openCheckout: (plan, trial) =>
-        set({ checkoutOpen: true, selectedPlanForCheckout: plan, trialActive: trial }),
-      closeCheckout: () => set({ checkoutOpen: false }),
       showToast: (message, emoji, tone = 'default') =>
         set({ toast: { id: makeId('toast'), message, emoji, tone } }),
       dismissToast: () => set({ toast: null }),
@@ -146,7 +146,9 @@ export const useAppStore = create<AppState>()(
           ...payload,
           id,
           addedAt: now,
-          wateringLog: [{ id: makeId('log'), wateredAt: payload.lastWateredAt, soilAtTime: payload.currentSoil }],
+          wateringLog: [
+            { id: makeId('log'), wateredAt: payload.lastWateredAt, soilAtTime: payload.currentSoil },
+          ],
         };
         set({ plants: [...state.plants, newPlant] });
         return { ok: true, plantId: id };
@@ -156,6 +158,11 @@ export const useAppStore = create<AppState>()(
         set((s) => ({
           plants: s.plants.filter((p) => p.id !== id),
           selectedPlantId: s.selectedPlantId === id ? null : s.selectedPlantId,
+        })),
+
+      updatePlantPotColor: (id, potColor) =>
+        set((s) => ({
+          plants: s.plants.map((p) => (p.id === id ? { ...p, potColor } : p)),
         })),
 
       markWateredToday: (id) => {
@@ -243,29 +250,18 @@ export const useAppStore = create<AppState>()(
           set({ petModeEnabled: true });
           return true;
         }
-        // Full Shelf Pet Mode is strictly PRO per freemium spec
         set({ paywallGate: s.petChecksUsed >= FREE_PET_CHECKS_LIMIT ? 'pet_limit' : 'pet_mode' });
         return false;
       },
 
-      activatePro: (plan, trial) =>
-        set({
-          isPro: true,
-          activePlan: plan,
-          trialActive: trial,
-          checkoutOpen: false,
-          paywallGate: null,
-        }),
-
-      setDevPro: (enabled) =>
-        set({
+      setProStatus: (enabled, plan = null, trial = false) =>
+        set((s) => ({
           isPro: enabled,
-          activePlan: enabled ? 'yearly' : null,
-          trialActive: false,
-          petModeEnabled: enabled ? get().petModeEnabled : false,
-        }),
-
-      resetPetChecks: () => set({ petChecksUsed: 0, revealedPetSpeciesIds: [] }),
+          activePlan: enabled ? (plan ?? s.activePlan ?? 'yearly') : null,
+          trialActive: enabled ? trial : false,
+          petModeEnabled: enabled ? s.petModeEnabled : false,
+          paywallGate: enabled ? null : s.paywallGate,
+        })),
     }),
     {
       name: 'save-my-plants-store-v1',

@@ -110,7 +110,7 @@ export function GuideScreen() {
                       style={styles.scanShortcut}
                       onPress={() => {
                         triggerLightHaptic();
-                        openScanModal();
+                        openScanModal('diagnose');
                       }}
                     >
                       <Text style={styles.scanShortcutText}>📸 {t.guide.quickScanBtn}</Text>

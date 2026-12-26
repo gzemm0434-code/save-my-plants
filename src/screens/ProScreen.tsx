@@ -1,32 +1,48 @@
 import React, { useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppStore } from '@/store/useAppStore';
 import { getDict } from '@/i18n';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '@/theme';
 import type { PlanId } from '@/types/models';
-import { restoreSubscriptions, SUBSCRIPTION_PLANS } from '@/services/subscription';
+import {
+  getManageSubscriptionsUrl,
+  purchasePlan,
+  restoreSubscriptions,
+  SUBSCRIPTION_PLANS,
+} from '@/services/subscription';
 import { LEGAL_URLS } from '@/config/legal';
-import { triggerLightHaptic, triggerSuccessHaptic, triggerWarningHaptic } from '@/services/haptics';
+import {
+  triggerLightHaptic,
+  triggerSuccessHaptic,
+  triggerWarningHaptic,
+} from '@/services/haptics';
 
 export function ProScreen() {
   const language = useAppStore((s) => s.language);
   const isPro = useAppStore((s) => s.isPro);
   const activePlan = useAppStore((s) => s.activePlan);
   const trialActive = useAppStore((s) => s.trialActive);
-  const petChecksUsed = useAppStore((s) => s.petChecksUsed);
-  const openCheckout = useAppStore((s) => s.openCheckout);
-  const setDevPro = useAppStore((s) => s.setDevPro);
-  const resetPetChecks = useAppStore((s) => s.resetPetChecks);
+  const setProStatus = useAppStore((s) => s.setProStatus);
   const showToast = useAppStore((s) => s.showToast);
 
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('yearly');
   const [freeTrialOn, setFreeTrialOn] = useState(true);
+  const [purchasing, setPurchasing] = useState(false);
 
   const t = getDict(language);
 
-  const openLegalUrl = async (url: string) => {
+  const openExternalUrl = async (url: string) => {
     triggerLightHaptic();
     try {
       const supported = await Linking.canOpenURL(url);
@@ -42,13 +58,40 @@ export function ProScreen() {
     }
   };
 
+  const handleSubscribe = async () => {
+    if (purchasing) return;
+    triggerLightHaptic();
+    setPurchasing(true);
+    const canTrial = freeTrialOn && selectedPlan === 'yearly';
+    try {
+      const res = await purchasePlan(selectedPlan);
+      if (res.ok) {
+        setProStatus(true, selectedPlan, canTrial);
+        triggerSuccessHaptic();
+        showToast(t.pro.purchaseSuccess, '👑', 'success');
+      } else if (res.cancelled) {
+        // User closed App Store / Google Play sheet — no error needed
+      } else if (res.unavailable) {
+        triggerWarningHaptic();
+        showToast(t.pro.storeUnavailable, 'ℹ️', 'warning');
+      } else {
+        triggerWarningHaptic();
+        showToast(t.pro.purchaseFailed, '⚠️', 'warning');
+      }
+    } finally {
+      setPurchasing(false);
+    }
+  };
+
   const handleRestore = async () => {
     triggerLightHaptic();
     const res = await restoreSubscriptions();
     if (res.hasPro) {
-      setDevPro(true);
+      setProStatus(true);
       triggerSuccessHaptic();
       showToast(t.pro.restoredOk, '👑', 'success');
+    } else if (res.unavailable) {
+      showToast(t.pro.storeUnavailable, 'ℹ️', 'warning');
     } else {
       showToast(t.pro.restoredNone, 'ℹ️');
     }
@@ -71,10 +114,7 @@ export function ProScreen() {
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
       {/* Hero Banner */}
-      <LinearGradient
-        colors={['#2E6042', '#1C412C']}
-        style={styles.heroCard}
-      >
+      <LinearGradient colors={['#2E6042', '#1C412C']} style={styles.heroCard}>
         <Text style={styles.crown}>👑</Text>
         <Text style={styles.heroTitle}>{isPro ? t.pro.activeTitle : t.pro.heroTitle}</Text>
         <Text style={styles.heroSub}>{isPro ? t.pro.activeSub : t.pro.heroSub}</Text>
@@ -96,10 +136,7 @@ export function ProScreen() {
           )}
           <Pressable
             style={styles.manageBtn}
-            onPress={() => {
-              triggerLightHaptic();
-              setDevPro(false);
-            }}
+            onPress={() => openExternalUrl(getManageSubscriptionsUrl())}
           >
             <Text style={styles.manageText}>{t.pro.manageBtn}</Text>
           </Pressable>
@@ -144,7 +181,7 @@ export function ProScreen() {
             />
           </View>
 
-          {/* 3 Subscription Plans */}
+          {/* 3 Subscription Plans (Paid directly via App Store / Google Play) */}
           <View style={styles.plans}>
             {SUBSCRIPTION_PLANS.map((plan) => {
               const info = planMeta(plan.id);
@@ -177,18 +214,19 @@ export function ProScreen() {
           </View>
 
           <Pressable
-            style={styles.ctaBtn}
-            onPress={() => {
-              triggerLightHaptic();
-              const canTrial = freeTrialOn && selectedPlan === 'yearly';
-              openCheckout(selectedPlan, canTrial);
-            }}
+            style={[styles.ctaBtn, purchasing && { opacity: 0.72 }]}
+            disabled={purchasing}
+            onPress={handleSubscribe}
           >
-            <Text style={styles.ctaText}>
-              {freeTrialOn && selectedPlan === 'yearly'
-                ? t.pro.startTrialCta
-                : t.pro.continueCta}
-            </Text>
+            {purchasing ? (
+              <ActivityIndicator color={COLORS.white} />
+            ) : (
+              <Text style={styles.ctaText}>
+                {freeTrialOn && selectedPlan === 'yearly'
+                  ? t.pro.startTrialCta
+                  : t.pro.continueCta}
+              </Text>
+            )}
           </Pressable>
 
           <Pressable style={styles.restoreBtn} onPress={handleRestore}>
@@ -201,51 +239,12 @@ export function ProScreen() {
 
       {/* Clickable Apple-compliant Legal Links (Privacy Policy & Standard EULA) */}
       <View style={styles.legalRow}>
-        <Pressable
-          onPress={() => openLegalUrl(LEGAL_URLS.privacyPolicy)}
-          hitSlop={8}
-        >
+        <Pressable onPress={() => openExternalUrl(LEGAL_URLS.privacyPolicy)} hitSlop={8}>
           <Text style={styles.legalLink}>{t.pro.privacyPolicy}</Text>
         </Pressable>
         <Text style={styles.legalSep}>•</Text>
-        <Pressable
-          onPress={() => openLegalUrl(LEGAL_URLS.termsEula)}
-          hitSlop={8}
-        >
+        <Pressable onPress={() => openExternalUrl(LEGAL_URLS.termsEula)} hitSlop={8}>
           <Text style={styles.legalLink}>{t.pro.termsEula}</Text>
-        </Pressable>
-      </View>
-
-      {/* Built-in Dev/Demo Toggle for Testing */}
-      <View style={styles.devCard}>
-        <View style={styles.devHeader}>
-          <Ionicons name="flask-outline" size={16} color={COLORS.primary} />
-          <Text style={styles.devTitle}>{t.pro.devTitle}</Text>
-        </View>
-        <Text style={styles.devSub}>{t.pro.devSub}</Text>
-        <View style={styles.devRow}>
-          <Text style={styles.devToggleLabel}>{t.pro.devProLabel}</Text>
-          <Switch
-            value={isPro}
-            onValueChange={(v) => {
-              triggerLightHaptic();
-              setDevPro(v);
-            }}
-            trackColor={{ false: '#D4CFC2', true: COLORS.primary }}
-            thumbColor={COLORS.white}
-          />
-        </View>
-        <Pressable
-          style={styles.resetBtn}
-          onPress={() => {
-            triggerLightHaptic();
-            resetPetChecks();
-            showToast(t.pro.devResetToast, '🐾');
-          }}
-        >
-          <Text style={styles.resetText}>
-            {t.pro.devResetPet} ({petChecksUsed}/1)
-          </Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -433,7 +432,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexWrap: 'wrap',
     gap: 10,
-    paddingVertical: 2,
+    paddingVertical: 4,
   },
   legalLink: {
     fontFamily: FONTS.sansSemi,
@@ -493,56 +492,6 @@ const styles = StyleSheet.create({
   manageText: {
     fontFamily: FONTS.sansSemi,
     fontSize: 13.5,
-    color: COLORS.textSecondary,
-  },
-  devCard: {
-    backgroundColor: COLORS.cardCream,
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#E5DCC6',
-    gap: 8,
-    marginTop: 4,
-  },
-  devHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  devTitle: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 13,
-    color: COLORS.text,
-  },
-  devSub: {
-    fontFamily: FONTS.sans,
-    fontSize: 11.5,
-    color: COLORS.textSecondary,
-    lineHeight: 16,
-  },
-  devRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 2,
-  },
-  devToggleLabel: {
-    fontFamily: FONTS.sansSemi,
-    fontSize: 13,
-    color: COLORS.text,
-  },
-  resetBtn: {
-    alignSelf: 'flex-start',
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  resetText: {
-    fontFamily: FONTS.sansSemi,
-    fontSize: 11.5,
     color: COLORS.primaryDark,
   },
 });

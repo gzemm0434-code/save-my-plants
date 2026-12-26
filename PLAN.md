@@ -39,6 +39,7 @@
 
 ### Pencere 1A: Bitki Detay Alt Penceresi (`PlantDetailSheet`)
 - **`Bugün Sulandı` Ana Butonu:** Son sulama tarihini bugüne günceller, sulama geçmişine kayıt ekler, titreşim (haptic) + kutlama bildirimi (toast) verir ve raf/bakım ekranlarını anında yeniler.
+- **Saksı Rengi Seçici (6 Seramik Renk):** Raftaki bitkinin saksı rengini anında günceller; hem detay önizlemesine hem ahşap rafa canlı yansır ve cihazda kalıcı saklanır.
 - **Evcil Hayvan Güvenlik Kartı (`Kilidi Aç / Kontrol Et`):** İlk ücretsiz hakta (`1 Free`) türün kedi/köpek toksisite durumunu ve açıklamasını açıp kalıcı olarak kaydeder. Hak kullanıldıysa ve PRO değilse bulanık/kilitli görünür ve tıklanınca `Ücretsiz Evcil Hayvan Kontrolü Doldu (1/1)` penceresini açar.
 - **Aktif 3 Adımlı Kurtarma Listesi (Varsa):** Her kurtarma adımının onay kutusuna tıklanınca adım tamamlandı olarak işaretlenir.
 - **3 Günlük Kontrol Tamamla Butonu (Varsa):** Takip hatırlatmasını tamamlandı olarak işaretler.
@@ -46,27 +47,19 @@
 - **`Kapat (×)` Butonu:** Alt pencereyi kapatır.
 
 ### Ekran 2: Merkez `+` Eylem Penceresi (`AddActionSheet`)
-- **`Hasta Bitki / Yaprak Tara` Kartı:** `Acil Bitki Doktoru` kamera/tarama ekranını açar.
+- **`Bitkiyi Tara & Tanımla` Kartı:** Kamerayı doğrudan `identify` (Bitki Tanımlama & Bakım Rehberi) modunda açar.
 - **`100 Bitki & Çiçekten Seç` Kartı:** `100 Tür Kataloğu` ekranını açar. (Ücretsiz kullanıcı 3/3 doluysa ekleme/kaydetme aşamasında raf limiti uyarısı çıkar.)
 - **Arka Plan / Tutamaç:** Pencereyi kapatır.
 
-### Ekran 3: Acil Bitki Doktoru — AI Tarama & Teşhis (`ScanScreen`)
-1. **Kamera / Vizör Adımı**
-   - **`×` Kapat Butonu:** Tarama ekranını kapatır ve önceki sekmeye döner.
-   - **`Galeri` Butonu:** `expo-image-picker` ile cihaz fotoğraf galerisinden yaprak/bitki fotoğrafı seçtirir.
-   - **Büyük Deklanşör Butonu:** Cihaz kamerasını açıp fotoğraf çektirir (izin yoksa güvenli şekilde demo/uyarı sunar).
-   - **4 Hızlı Demo Senaryosu Kartları:** API anahtarı olmadan anında test için *Sararan Yapraklar (Aşırı Sulama)*, *Kahverengi Kuru Uçlar (Güneş Yanığı / Kuru Hava)*, *İnce Ağlar / Yapışkan (Örümcek Akarı)* ve *Ani Sarkma (Susuzluk)* senaryolarını başlatır.
-2. **Zorunlu 2 Dokunuşlu Doğrulama Adımı (Yanlış Teşhis Önleme)**
-   - **Mevcut Toprak Durumu Butonları:** `Kuru` | `Hafif Nemli` | `Islak / Bataklık`
-   - **Mevcut Işık Seviyesi Butonları:** `Az Işık` | `Aydınlık Dolaylı` | `Doğrudan Sert Güneş`
-   - **`Analizi Başlat` Butonu:** İki seçim tamamlanınca aktif olur. `.env` içinde `EXPO_PUBLIC_GEMINI_API_KEY` varsa Gemini Vision API çağrısı yapar; yoksa gerçekçi çok dilli yerel analiz sonucunu üretir.
-   - **`Geri` Butonu:** Vizör adımına döner.
-3. **Teşhis Sonucu Adımı**
-   - **Tür + Ana Sorun + Aciliyet Rozeti (`Düşük / Orta / Yüksek`):** Ücretsiz olarak görünür.
-   - **Evcil Hayvan Güvenlik Rozeti:** `1 Free` kuralına uyar; kilitliyse tıklanınca PRO kilit penceresini açar.
-   - **3 Adımlı Kurtarma Planı:** Ücretsiz kullanıcıda 1. adım önizlenir, tam 3 adımlı rehber kilitli kartla gösterilir; **`3 Adımlı Rehberi Aç (PRO)`** butonu PRO ekranını açar. PRO kullanıcı tüm adımları işaretleyebilir.
-   - **`3 Günlük Kontrol Hatırlatması` Anahtarı:** Yerel bildirim (`expo-notifications`) planlamayı ve `Bakım` sekmesinde 3 günlük kontrol kartı oluşturmayı açıp kapatır.
-   - **`Rafıma Kaydet` Butonu:** Bitkiyi teşhis ve kurtarma adımlarıyla rafa ekler (ücretsiz kullanıcıda 3/3 doluysa `Ücretsiz Raf Limiti Doldu (3/3)` penceresini açar).
+### Ekran 3: Çift Modlu Kamera Tarama (`ScanScreen`)
+Ekran açıldığı anda **doğrudan cihaz kamerası açılır** (kamera iptal edilirse sade `Kamera / Galeri` görünümüne düşer; demo senaryo yoktur).
+1. **Teşhis Modu (`diagnose` — Ana Sayfa "Hasta Bitki Tara" butonundan):**
+   - Hastalık, zararlı, sulama ve ışık sorunlarını tespit etmeye odaklanır.
+   - Fotoğraf çekildikten sonra **Zorunlu 2 Dokunuş Doğrulama** (`Toprak` + `Işık`) → **Teşhis Raporu** (Aciliyet, 3 adımlı kurtarma planı, pet güvenliği, 3 günlük kontrol hatırlatması, `Rafıma Kaydet`).
+2. **Tanımlama Modu (`identify` — Merkez `+` butonundan):**
+   - Fotoğrafı çekilen bitkinin **türünü**, **Latince adını**, **nasıl bakılacağını**, **ne kadar sulanması gerektiğini**, ideal ışık/toprak/nem bilgilerini ve evcil hayvan güvenliğini (`1 Free` kuralına uygun) gösterir.
+   - Altında normal bitki ekleme ekranıyla birebir aynı ortak kurulum bileşeni (`PlantSetupControls`) yer alır: **Takma Ad**, **Oda & Konum**, **Saksı Rengi**, **Mevcut Toprak**, **Mevcut Işık** ve **Canlı Akıllı Öneri Kartı**.
+   - İstenirse **`Yanlış bitki mi? Listeden seç`** butonuyla katalog açılır; **`Rafıma Kaydet`** ile bitki rafa eklenir (`3/3` limitine tabidir).
 
 ### Ekran 4: Akıllı Bitki Ekleme — 100 Tür Kataloğu (`CatalogScreen`)
 - **`×` Kapat Butonu:** Katalog ekranını kapatır.
@@ -77,12 +70,8 @@
 
 ### Ekran 5: Bitki Kurulum ve Canlı Öneri Ekranı (`PlantSetupScreen`)
 - **`Geri` Butonu:** Kataloğa döner.
-- **Takma Ad Alanı:** Opsiyonel isim (varsayılan olarak seçili tür adı).
-- **Oda & Konum Seçici Butonları:** `Salon · Pencere Önü`, `Salon · Köşe`, `Yatak Odası · Komodin`, `Yatak Odası · Köşe`, `Balkon`, `Çalışma Masası`, `Banyo Rafı`.
-- **Saksı Rengi Seçici Daireleri:** 6 sıcak seramik tonu; seçilen renk üstteki canlı SVG bitki önizlemesine anında yansır.
-- **Mevcut Toprak Durumu (`Kuru` / `Hafif Nemli` / `Islak`) & Mevcut Işık Seviyesi (`Az` / `Dolaylı` / `Doğrudan Sert Güneş`):**
-  - Seçim değiştiğinde **Canlı Akıllı Öneri Kartı** (yeşil uyumlu / kehribar dikkat / kırmızı tehlike — kök çürümesi, yaprak yanığı, susuzluk riski) anında yeniden hesaplanır.
-- **Otomatik Bakım Özeti + Evcil Hayvan Kartı:** Kullanıcının manuel veri girmesi gerekmeden türün ideal profilini gösterir; toksisite açıklaması `1 Free` / PRO kuralına tabidir.
+- **Ortak Kurulum Bileşeni (`PlantSetupControls`):** Takma ad, Oda & Konum (7 konum), Saksı Rengi (6 seramik renk), Mevcut Toprak, Mevcut Işık ve **Canlı Akıllı Öneri Kartı**.
+- **Otomatik Bakım Özeti + Canlı SVG Önizleme.**
 - **`Rafıma Kaydet` Butonu:** Ücretsiz kullanıcıda 3/3 sınırı dolduysa limit penceresini açar; yer varsa bitkiyi rafa kaydedip toast mesajı gösterir ve `Rafım` ekranına döner.
 
 ### Ekran 6: Bakım Takvimi (`CareScreen`)
@@ -95,7 +84,7 @@
 
 ### Ekran 7: 100 Tür Rehberi & Semptomlar (`GuideScreen`)
 - **Açılır/Kapanır Semptom Kartları (Accordion):**
-  - *Sararan Yapraklar*, *Kahverengi Kuru Uçlar*, *İnce Ağlar / Yapışkan*, *Ani Sarkma* — tıklanınca olası nedenler, hızlı kontrol ipuçları ve **`Acil Tarama Başlat`** kısa yolu açılır.
+  - *Sararan Yapraklar*, *Kahverengi Kuru Uçlar*, *İnce Ağlar / Yapışkan*, *Ani Sarkma* — tıklanınca olası nedenler, hızlı kontrol ipuçları ve **`Bu Semptomu Tara`** (`diagnose` modu) kısa yolu açılır.
 - **Arama Çubuğu & Filtreler (`Tümü 100` / `Bitkiler 50` / `Çiçekler 50`):** Ansiklopediyi canlı filtreler.
 - **Tür Satırındaki Evcil Hayvan Rozeti (`🐾 1 Free` / `🐾 PRO 🔒` / `Güvenli` / `Toksik`):**
   - İlk ücretsiz kontrol kullanılmadıysa veya PRO ise o türün kedi/köpek güvenlik detayını açar (ilk açılış ücretsiz hakkı `1/1` olarak işler).
@@ -104,21 +93,20 @@
 
 ### Ekran 8: PRO Ödeme Duvarı & Üyelik (`ProScreen`)
 - **Özellik Karşılaştırma Tablosu:** Ücretsiz vs PRO farkları (Raf limiti, Evcil hayvan kontrolleri, Tam Raf Pet Mode, 3 Adımlı AI Kurtarma).
-- **`3 Günlük Ücretsiz Deneme (Yıllık)` Anahtarı:** Açık/kapalı durumuna göre CTA (`3 Gün Ücretsiz Dene · Sonra $29.99/yıl`) ve ödeme özetini günceller.
+- **`3 Günlük Ücretsiz Deneme (Yıllık)` Anahtarı:** Açık/kapalı durumuna göre CTA (`3 Gün Ücretsiz Dene · Sonra $49.99/yıl`) metnini günceller.
 - **Abonelik Plan Kartları:**
-  - **Yıllık Plan (`$29.99/yr` — En İyi Değer, en belirgin fiyat)**
-  - **Aylık Plan (`$6.99/mo`)**
-  - **Haftalık Paket (`$2.99/wk`)**
-- **`Ödemeye Devam Et` Butonu:** **Ödeme Alt Penceresini (`CheckoutSheet`)** açar (Apple Pay / Google Pay / Kart arayüz simülasyonu; RevenueCat yapılandırması hazırdır). Ödeme onaylanınca PRO kilidi tüm uygulamada anında açılır.
-- **`Satın Alımları Geri Yükle` Butonu:** RevenueCat adaptörü üzerinden abonelik geri yükleme akışını tetikler.
+  - **Yıllık Plan (`$49.99/yr` — En İyi Değer, 3 gün ücretsiz deneme, en belirgin fiyat; eşdeğeri `$4.17/mo`)**
+  - **Aylık Plan (`$19.99/mo`)**
+  - **Haftalık Paket (`$4.99/wk`)**
+- **Doğrudan App Store / Google Play Aboneliği:** Uygulama içi ödeme yöntemi seçicisi yoktur; ana butona basıldığında doğrudan RevenueCat üzerinden mağaza ödeme sayfası açılır.
+- **`Satın Alımları Geri Yükle` Butonu:** RevenueCat üzerinden abonelik geri yükleme akışını tetikler.
 - **Yasal Bağlantılar:** Tıklanabilir `Gizlilik Politikası` (`https://sites.google.com/view/savemyplants/home-page`) ve `Kullanım Şartları (EULA)` (`https://www.apple.com/legal/internet-services/itunes/dev/stdeula/`) bağlantıları her zaman görünürdür.
-- **Aktif Üyelik Görünümü (PRO aktifken):** Mevcut plan, deneme durumu ve yönetim/iptal simülasyon butonunu gösterir.
-- **Geliştirici / Demo Anahtarı (`Ücretsiz ↔ PRO`):** Test amaçlı PRO durumunu tek dokunuşla açıp kapatır; `Pet Checks` sayacını sıfırlama butonu da içerir.
+- **Aktif Üyelik Görünümü (PRO aktifken):** Mevcut plan, deneme durumu ve mağaza abonelik yönetimi (`Aboneliği Yönet`) bağlantısını gösterir.
 
 ### Ortak Modallar & Bildirimler
 - **Ücretsiz Raf Limiti Modalı (`3/3`):** `PRO'ya Yükselt` → PRO sekmesine gider; `Şimdi Değil` → kapatır.
 - **Ücretsiz Evcil Hayvan Kontrolü Doldu Modalı (`1/1`):** `PRO'ya Yükselt` → PRO sekmesine gider; `Şimdi Değil` → kapatır.
-- **Yüzen Toast Bildirimi:** Sulama, raf ekleme, dil değiştirme ve hatırlatma eylemlerinde üstte kısa süreli onay mesajı gösterir.
+- **Yüzen Toast Bildirimi:** Sulama, saksı rengi değişimi, raf ekleme, dil değiştirme ve hatırlatma eylemlerinde üstte kısa süreli onay mesajı gösterir.
 
 ---
 

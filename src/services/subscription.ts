@@ -2,18 +2,26 @@ import { Platform } from 'react-native';
 import type { PlanId, SubscriptionPlan } from '@/types/models';
 
 export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
-  { id: 'yearly', priceLabel: '$29.99/yr', monthlyEquiv: '$2.49/mo', trialDays: 3 },
-  { id: 'monthly', priceLabel: '$6.99/mo', trialDays: 0 },
-  { id: 'weekly', priceLabel: '$2.99/wk', trialDays: 0 },
+  { id: 'yearly', priceLabel: '$49.99/yr', monthlyEquiv: '$4.17/mo', trialDays: 3 },
+  { id: 'monthly', priceLabel: '$19.99/mo', trialDays: 0 },
+  { id: 'weekly', priceLabel: '$4.99/wk', trialDays: 0 },
 ];
 
 export const PRO_ENTITLEMENT_ID = 'pro';
+
+export function getManageSubscriptionsUrl(): string {
+  return Platform.OS === 'android'
+    ? 'https://play.google.com/store/account/subscriptions'
+    : 'https://apps.apple.com/account/subscriptions';
+}
 
 function getRevenueCatApiKey(): string | undefined {
   if (Platform.OS === 'ios') {
     return process.env.EXPO_PUBLIC_RC_IOS_KEY || process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY || undefined;
   }
-  if (Platform.OS === 'android') return process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY || undefined;
+  if (Platform.OS === 'android') {
+    return process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY || undefined;
+  }
   return undefined;
 }
 
@@ -31,7 +39,7 @@ export async function initializeSubscriptions(): Promise<void> {
     Purchases.configure({ apiKey });
     initialized = true;
   } catch {
-    // Safe fallback to local demo flow when native SDK isn't linked (e.g. Expo Go)
+    // Native Purchases SDK unavailable in Expo Go/simulator without prebuild
   }
 }
 
@@ -47,9 +55,15 @@ export async function checkProEntitlement(): Promise<boolean> {
   }
 }
 
-export async function purchasePlan(planId: PlanId): Promise<{ ok: boolean; mode: 'live' | 'demo' }> {
+export interface PurchaseResult {
+  ok: boolean;
+  cancelled?: boolean;
+  unavailable?: boolean;
+}
+
+export async function purchasePlan(planId: PlanId): Promise<PurchaseResult> {
   if (!isRevenueCatConfigured()) {
-    return { ok: true, mode: 'demo' };
+    return { ok: false, unavailable: true };
   }
   try {
     await initializeSubscriptions();
@@ -57,7 +71,7 @@ export async function purchasePlan(planId: PlanId): Promise<{ ok: boolean; mode:
     const offerings = await Purchases.getOfferings();
     const current = offerings.current;
     if (!current) {
-      return { ok: false, mode: 'live' };
+      return { ok: false, unavailable: true };
     }
     const targetPkg =
       planId === 'yearly'
@@ -66,21 +80,24 @@ export async function purchasePlan(planId: PlanId): Promise<{ ok: boolean; mode:
           ? current.monthly
           : current.weekly;
     if (!targetPkg) {
-      return { ok: false, mode: 'live' };
+      return { ok: false, unavailable: true };
     }
     const { customerInfo } = await Purchases.purchasePackage(targetPkg);
     return {
       ok: Boolean(customerInfo.entitlements.active[PRO_ENTITLEMENT_ID]),
-      mode: 'live',
     };
-  } catch {
-    return { ok: false, mode: 'live' };
+  } catch (err: unknown) {
+    const maybeErr = err as { userCancelled?: boolean } | null;
+    if (maybeErr?.userCancelled) {
+      return { ok: false, cancelled: true };
+    }
+    return { ok: false };
   }
 }
 
-export async function restoreSubscriptions(): Promise<{ hasPro: boolean; mode: 'live' | 'demo' }> {
+export async function restoreSubscriptions(): Promise<{ hasPro: boolean; unavailable?: boolean }> {
   if (!isRevenueCatConfigured()) {
-    return { hasPro: false, mode: 'demo' };
+    return { hasPro: false, unavailable: true };
   }
   try {
     await initializeSubscriptions();
@@ -88,9 +105,8 @@ export async function restoreSubscriptions(): Promise<{ hasPro: boolean; mode: '
     const info = await Purchases.restorePurchases();
     return {
       hasPro: Boolean(info.entitlements.active[PRO_ENTITLEMENT_ID]),
-      mode: 'live',
     };
   } catch {
-    return { hasPro: false, mode: 'live' };
+    return { hasPro: false };
   }
 }

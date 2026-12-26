@@ -1,5 +1,6 @@
 import type {
   DiagnosisResult,
+  IdentifyResult,
   IssueKey,
   LightLevel,
   LocalizedText,
@@ -7,8 +8,9 @@ import type {
   Severity,
   SoilCondition,
 } from '@/types/models';
-import { getSpeciesById } from '@/data/species';
+import { ALL_SPECIES, getSpeciesById } from '@/data/species';
 import { makeId } from '@/utils/careMath';
+import { normalizeForSearch } from '@/utils/search';
 
 interface IssueTemplate {
   issueTitle: LocalizedText;
@@ -376,10 +378,49 @@ const ISSUE_TEMPLATES: Record<IssueKey, IssueTemplate> = {
 
 export interface DiagnoseRequest {
   photoUri?: string;
+  photoBase64?: string;
   preferredSpeciesId?: string;
   forcedIssueKey?: IssueKey;
   soil: SoilCondition;
   light: LightLevel;
+}
+
+export interface IdentifyRequest {
+  photoUri?: string;
+  photoBase64?: string;
+  preferredSpeciesId?: string;
+}
+
+function matchSpeciesInCatalog(rawName?: string) {
+  if (!rawName) return undefined;
+  const q = normalizeForSearch(rawName);
+  if (!q) return undefined;
+  return ALL_SPECIES.find(
+    (s) =>
+      normalizeForSearch(s.id) === q ||
+      normalizeForSearch(s.botanicalName).includes(q) ||
+      q.includes(normalizeForSearch(s.botanicalName)) ||
+      Object.values(s.commonName).some(
+        (n) => normalizeForSearch(n).includes(q) || q.includes(normalizeForSearch(n)),
+      ) ||
+      s.searchTags.some((tag) => normalizeForSearch(tag) === q),
+  );
+}
+
+function buildGeminiParts(prompt: string, photoBase64?: string) {
+  const parts: Array<
+    | { text: string }
+    | { inlineData: { mimeType: string; data: string } }
+  > = [{ text: prompt }];
+  if (photoBase64) {
+    parts.push({
+      inlineData: {
+        mimeType: 'image/jpeg',
+        data: photoBase64,
+      },
+    });
+  }
+  return parts;
 }
 
 function inferIssueFromInputs(soil: SoilCondition, light: LightLevel, fallback?: IssueKey): IssueKey {
@@ -391,7 +432,7 @@ function inferIssueFromInputs(soil: SoilCondition, light: LightLevel, fallback?:
   return fallback ?? 'overwatering';
 }
 
-export function buildMockDiagnosis(req: DiagnoseRequest): DiagnosisResult {
+export function buildLocalDiagnosis(req: DiagnoseRequest): DiagnosisResult {
   const issueKey = inferIssueFromInputs(req.soil, req.light, req.forcedIssueKey);
   const template = ISSUE_TEMPLATES[issueKey];
   const species = getSpeciesById(req.preferredSpeciesId ?? 'monstera-deliciosa');
@@ -421,17 +462,16 @@ export function buildMockDiagnosis(req: DiagnoseRequest): DiagnosisResult {
 
 export async function diagnosePlantLeaf(req: DiagnoseRequest): Promise<DiagnosisResult> {
   const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
-  if (!apiKey || !req.photoUri) {
-    // Brief realistic thinking delay for polished UX when using mock/demo mode
-    await new Promise((r) => setTimeout(r, 950));
-    return buildMockDiagnosis(req);
+  if (!apiKey || (!req.photoUri && !req.photoBase64)) {
+    await new Promise((r) => setTimeout(r, 850));
+    return buildLocalDiagnosis(req);
   }
 
   try {
     const prompt = [
-      'You are an emergency houseplant doctor. Analyze the leaf issue using the user verification context.',
+      'You are an emergency houseplant doctor. Analyze the plant photo and leaf issue using the user verification context.',
       `Soil condition: ${req.soil}. Light exposure: ${req.light}.`,
-      'Return JSON only with keys: identifiedName (string), issueKey (one of overwatering, underwatering, sunburn, fungal_spot, spider_mites, low_light_stress), urgency (low|medium|high).',
+      'Return JSON only with keys: identifiedName (common or Latin plant name string), issueKey (one of overwatering, underwatering, sunburn, fungal_spot, spider_mites, low_light_stress), urgency (low|medium|high).',
     ].join(' ');
 
     const response = await fetch(
@@ -440,13 +480,13 @@ export async function diagnosePlantLeaf(req: DiagnoseRequest): Promise<Diagnosis
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
+          contents: [{ parts: buildGeminiParts(prompt, req.photoBase64) }],
         }),
       },
     );
 
     if (!response.ok) {
-      return buildMockDiagnosis(req);
+      return buildLocalDiagnosis(req);
     }
 
     const json = (await response.json()) as {
@@ -465,14 +505,103 @@ export async function diagnosePlantLeaf(req: DiagnoseRequest): Promise<Diagnosis
         ? parsed.issueKey
         : inferIssueFromInputs(req.soil, req.light, req.forcedIssueKey);
 
-    const mockBase = buildMockDiagnosis({ ...req, forcedIssueKey: issueKey });
+    const matched = matchSpeciesInCatalog(parsed.identifiedName);
+    const base = buildLocalDiagnosis({
+      ...req,
+      preferredSpeciesId: matched?.id ?? req.preferredSpeciesId,
+      forcedIssueKey: issueKey,
+    });
     return {
-      ...mockBase,
+      ...base,
       source: 'gemini',
-      identifiedName: parsed.identifiedName || mockBase.identifiedName,
-      urgency: parsed.urgency || mockBase.urgency,
+      identifiedSpeciesId: matched?.id ?? base.identifiedSpeciesId,
+      identifiedName: parsed.identifiedName || base.identifiedName,
+      urgency: parsed.urgency || base.urgency,
     };
   } catch {
-    return buildMockDiagnosis(req);
+    return buildLocalDiagnosis(req);
+  }
+}
+
+export async function identifyPlantSpecies(req: IdentifyRequest): Promise<IdentifyResult> {
+  const fallbackSpecies =
+    getSpeciesById(req.preferredSpeciesId) ??
+    ALL_SPECIES.find((s) => s.id === 'monstera-deliciosa') ??
+    ALL_SPECIES[0];
+
+  const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
+  if (!apiKey || (!req.photoUri && !req.photoBase64)) {
+    await new Promise((r) => setTimeout(r, 850));
+    return {
+      speciesId: fallbackSpecies.id,
+      speciesName: fallbackSpecies.commonName.en,
+      source: 'local',
+      confidence: 'medium',
+    };
+  }
+
+  try {
+    const prompt = [
+      'Identify the houseplant or flower in this photo.',
+      'Return JSON only with keys: commonName (string), botanicalName (string), confidence ("high"|"medium").',
+    ].join(' ');
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: buildGeminiParts(prompt, req.photoBase64) }],
+        }),
+      },
+    );
+
+    if (!response.ok) {
+      return {
+        speciesId: fallbackSpecies.id,
+        speciesName: fallbackSpecies.commonName.en,
+        source: 'local',
+        confidence: 'medium',
+      };
+    }
+
+    const json = (await response.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+    const cleaned = rawText.replace(/```json|```/g, '').trim();
+    const parsed = JSON.parse(cleaned) as {
+      commonName?: string;
+      botanicalName?: string;
+      confidence?: 'high' | 'medium';
+    };
+
+    const matched =
+      matchSpeciesInCatalog(parsed.botanicalName) ??
+      matchSpeciesInCatalog(parsed.commonName);
+
+    if (matched) {
+      return {
+        speciesId: matched.id,
+        speciesName: matched.commonName.en,
+        source: 'gemini',
+        confidence: parsed.confidence ?? 'high',
+      };
+    }
+
+    return {
+      speciesId: 'custom',
+      speciesName: parsed.commonName || parsed.botanicalName || fallbackSpecies.commonName.en,
+      source: 'gemini',
+      confidence: parsed.confidence ?? 'medium',
+    };
+  } catch {
+    return {
+      speciesId: fallbackSpecies.id,
+      speciesName: fallbackSpecies.commonName.en,
+      source: 'local',
+      confidence: 'medium',
+    };
   }
 }

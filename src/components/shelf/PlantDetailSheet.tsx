@@ -12,7 +12,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppStore } from '@/store/useAppStore';
 import { getSpeciesById } from '@/data/species';
 import { getDict, interpolate } from '@/i18n';
-import { COLORS, FONTS, RADIUS } from '@/theme';
+import { COLORS, FONTS, POT_COLORS, RADIUS } from '@/theme';
+import type { PotColorHex } from '@/types/models';
 import { formatShortDate, getWateringStatus } from '@/utils/careMath';
 import { PlantIllustration } from '@/components/illustrations/PlantIllustration';
 import { OverlayContainer } from '@/components/ui/OverlayContainer';
@@ -28,6 +29,7 @@ export function PlantDetailSheet() {
   const petChecksUsed = useAppStore((s) => s.petChecksUsed);
   const setSelectedPlantId = useAppStore((s) => s.setSelectedPlantId);
   const markWateredToday = useAppStore((s) => s.markWateredToday);
+  const updatePlantPotColor = useAppStore((s) => s.updatePlantPotColor);
   const toggleRescueStep = useAppStore((s) => s.toggleRescueStep);
   const completeFollowUpCheck = useAppStore((s) => s.completeFollowUpCheck);
   const revealPetSafety = useAppStore((s) => s.revealPetSafety);
@@ -155,6 +157,29 @@ export function PlantDetailSheet() {
                 {status.wateredToday ? t.detail.alreadyWateredCta : t.detail.waterTodayCta}
               </Text>
             </Pressable>
+
+            {/* Live Pot Color Picker for Shelf Plants */}
+            <View style={styles.potPickerCard}>
+              <Text style={styles.potPickerLabel}>🏺 {t.detail.potColorLabel}</Text>
+              <View style={styles.potRow}>
+                {POT_COLORS.map((p) => {
+                  const selected = plant.potColor === p.hex;
+                  return (
+                    <Pressable
+                      key={p.hex}
+                      style={[styles.potSwatchOuter, selected && styles.potSwatchSelected]}
+                      onPress={() => {
+                        triggerLightHaptic();
+                        updatePlantPotColor(plant.id, p.hex as PotColorHex);
+                        showToast(t.detail.potColorUpdated, '🏺', 'success');
+                      }}
+                    >
+                      <View style={[styles.potSwatchInner, { backgroundColor: p.hex }]} />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
 
             {/* Ideal Care Summary */}
             <Text style={styles.sectionTitle}>{t.detail.idealCare}</Text>
@@ -660,5 +685,43 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.sansSemi,
     fontSize: 13.5,
     color: COLORS.danger,
+  },
+  potPickerCard: {
+    backgroundColor: COLORS.card,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  potPickerLabel: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 12.5,
+    color: COLORS.textSecondary,
+  },
+  potRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  potSwatchOuter: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  potSwatchSelected: {
+    borderColor: COLORS.primaryDark,
+  },
+  potSwatchInner: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.08)',
   },
 });

@@ -30,7 +30,7 @@ export function AddActionSheet() {
               style={styles.scanCard}
               onPress={() => {
                 triggerLightHaptic();
-                openScanModal();
+                openScanModal('identify');
               }}
             >
               <View style={styles.scanIconBox}>

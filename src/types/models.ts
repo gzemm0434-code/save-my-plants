@@ -157,20 +157,14 @@ export interface SymptomGuideItem {
   quickCheck: LocalizedText;
 }
 
-export interface DemoScenario {
-  id: string;
+export type ScanMode = 'diagnose' | 'identify';
+
+export interface IdentifyResult {
   speciesId: string;
-  archetype: VisualArchetype;
-  title: LocalizedText;
-  subtitle: LocalizedText;
-  defaultSoil: SoilCondition;
-  defaultLight: LightLevel;
-  issueKey: IssueKey;
-  urgency: Severity;
-  isYellowing?: boolean;
-  hasSpots?: boolean;
-  isDrooping?: boolean;
-  hasWebs?: boolean;
+  speciesName: string;
+  source: 'gemini' | 'local';
+  confidence: 'high' | 'medium';
+  note?: LocalizedText;
 }
 
 export interface ToastMessage {

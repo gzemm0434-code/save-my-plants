@@ -30,20 +30,19 @@ import { PlantDetailSheet } from '@/components/shelf/PlantDetailSheet';
 import { AddActionSheet } from '@/components/modals/AddActionSheet';
 import { LanguageSheet } from '@/components/modals/LanguageSheet';
 import { PaywallGateModal } from '@/components/modals/PaywallGateModal';
-import { CheckoutSheet } from '@/components/modals/CheckoutSheet';
 import { ToastBanner } from '@/components/modals/ToastBanner';
 
 function AppContent() {
   const activeTab = useAppStore((s) => s.activeTab);
-  const setDevPro = useAppStore((s) => s.setDevPro);
+  const setProStatus = useAppStore((s) => s.setProStatus);
 
   useEffect(() => {
     configureLocalNotifications();
     initializeSubscriptions().then(async () => {
       const livePro = await checkProEntitlement();
-      if (livePro) setDevPro(true);
+      if (livePro) setProStatus(true);
     });
-  }, [setDevPro]);
+  }, [setProStatus]);
 
   return (
     <View style={styles.root}>
@@ -68,7 +67,6 @@ function AppContent() {
       <CatalogScreen />
       <PlantSetupScreen />
       <LanguageSheet />
-      <CheckoutSheet />
       <PaywallGateModal />
       <ToastBanner />
     </View>
