@@ -1,0 +1,81 @@
+{
+  "expo": {
+    "name": "Save My Plants",
+    "slug": "save-my-plants",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FAF8F3",
+    "newArchEnabled": true,
+    "owner": "gizemm04",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#2D5A3F"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.savemyplants.app",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleAllowMixedLocalizations": true,
+        "NSCameraUsageDescription": "Save My Plants uses your camera to scan sick leaves and provide AI diagnosis and a 3-step rescue plan.",
+        "NSPhotoLibraryUsageDescription": "Save My Plants accesses your photo library so you can select plant photos for AI diagnosis and health tracking.",
+        "UIBackgroundModes": []
+      },
+      "privacyManifests": {
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          }
+        ]
+      }
+    },
+    "android": {
+      "package": "com.savemyplants.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2D5A3F"
+      },
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.RECEIVE_BOOT_COMPLETED"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "./plugins/withLocalNotificationsOnly.js",
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Save My Plants accesses your photo library so you can select plant photos for AI diagnosis and health tracking.",
+          "cameraPermission": "Save My Plants uses your camera to scan sick leaves and provide AI diagnosis and a 3-step rescue plan.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#2D5A3F"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "7ee05004-c0cf-441f-96a3-9ac9383302e4"
+      }
+    }
+  }
+}

@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native CNG / Prebuild directories (managed by EAS Build)
+ios/
+android/
+*.orig.*
+Podfile.lock
+
+# Keys & Secrets
+.env
+.env.*
+!.env.example
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Debug & Logs
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# OS & Editor
+.DS_Store
+*.tsbuildinfo
+.vscode/
+.idea/
