@@ -37,7 +37,7 @@ export const de: TranslationDict = {
     scanCardSub: 'Erkennt Art, Pflegeplan & Haustiersicherheit automatisch.',
     catalogCardTitle: 'Aus 100 Pflanzen & Blumen wählen',
     catalogCardSub: 'Standort wählen & Live-Tipps für Erde und Licht erhalten.',
-    skipForNow: 'Erstmal überspringen',
+    requiredHint: 'Füge deine erste Pflanze hinzu, um dein Regal zu starten.',
   },
   header: {
     petMode: 'Tiermodus',
@@ -102,6 +102,7 @@ export const de: TranslationDict = {
     proRescueBlur: 'Die komplette 3-Schritte-Checkliste ist eine PRO-Funktion.',
     potColorLabel: 'Topffarbe',
     potColorUpdated: 'Topffarbe aktualisiert!',
+    wateredOnceHint: 'Höchstens 1× täglich gießbar · Morgen wieder verfügbar',
   },
   addSheet: {
     title: 'Zu Save My Plants hinzufügen',
@@ -172,6 +173,11 @@ export const de: TranslationDict = {
     reminderToggleSub: 'Erstellt eine Pflegekarte und plant eine lokale Erinnerung.',
     saveToShelfCta: 'Ins Regal speichern',
     rescanCta: 'Weiteres Blatt scannen',
+    healthCheckTitle: 'Gesundheitscheck',
+    healthHealthyTitle: 'Sieht gesund aus!',
+    healthHealthySub: 'Keine sichtbaren Krankheiten, Schädlinge oder Stresszeichen erkannt.',
+    healthIssueBadge: 'Problem erkannt',
+    saving: 'Wird gespeichert...',
   },
   catalog: {
     title: '100 Pflanzen & Blumen',
@@ -212,6 +218,12 @@ export const de: TranslationDict = {
     allCaughtUp: 'Alles erledigt für heute! Dein Regal strahlt.',
     emptyTitle: 'Noch keine Aufgaben',
     emptyBody: 'Füge Pflanzen hinzu für deinen automatischen Gießplan.',
+    calendarTitle: 'Pflegekalender',
+    selectedDayEmpty: 'Für diesen Tag ist kein Gießen oder Check geplant.',
+    scheduledBadge: 'Gießen',
+    checkupBadge: 'Kontrolle',
+    wateredTodayLabel: 'Heute gegossen',
+    todayBtn: 'Heute',
   },
   guide: {
     title: '100-Arten-Guide & Symptome',

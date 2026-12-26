@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -185,6 +185,7 @@ export function ShelfScreen() {
                     const profile = resolvePlantProfile(plant);
                     const status = getWateringStatus(plant);
                     const isToxic = !(profile.petSafeCats && profile.petSafeDogs);
+                    const realPhoto = plant.photoUri || plant.activeDiagnosis?.photoUri;
                     return (
                       <Pressable
                         key={plant.id}
@@ -203,6 +204,34 @@ export function ShelfScreen() {
                             isYellowing={status.isOverdue}
                             isDrooping={status.isOverdue}
                           />
+                          {realPhoto && !petModeEnabled && (
+                            <View style={styles.realPhotoCluster}>
+                              <View
+                                style={[
+                                  styles.miniCheckBadge,
+                                  status.wateredToday && styles.miniCheckDone,
+                                  status.isOverdue && styles.miniCheckOverdue,
+                                ]}
+                              >
+                                <Ionicons
+                                  name={
+                                    status.wateredToday
+                                      ? 'checkmark'
+                                      : status.isOverdue
+                                        ? 'alert'
+                                        : 'water'
+                                  }
+                                  size={9}
+                                  color={COLORS.white}
+                                />
+                              </View>
+                              <Image
+                                source={{ uri: realPhoto }}
+                                style={styles.realShelfPhoto}
+                                resizeMode="cover"
+                              />
+                            </View>
+                          )}
                           {petModeEnabled ? (
                             <View
                               style={[
@@ -215,17 +244,21 @@ export function ShelfScreen() {
                               </Text>
                             </View>
                           ) : status.isOverdue ? (
-                            <View style={styles.alertBadge}>
-                              <Text style={styles.alertBang}>!</Text>
-                            </View>
+                            !realPhoto && (
+                              <View style={styles.alertBadge}>
+                                <Text style={styles.alertBang}>!</Text>
+                              </View>
+                            )
                           ) : (
-                            <View
-                              style={[
-                                styles.statusDot,
-                                status.isDueToday && { backgroundColor: COLORS.amber },
-                                status.healthState === 'recovering' && { backgroundColor: COLORS.terracotta },
-                              ]}
-                            />
+                            !realPhoto && (
+                              <View
+                                style={[
+                                  styles.statusDot,
+                                  status.isDueToday && { backgroundColor: COLORS.amber },
+                                  status.healthState === 'recovering' && { backgroundColor: COLORS.terracotta },
+                                ]}
+                              />
+                            )
                           )}
                         </View>
 
@@ -433,6 +466,39 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     borderWidth: 1.5,
     borderColor: '#F7F2E7',
+  },
+  realPhotoCluster: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    zIndex: 5,
+  },
+  miniCheckBadge: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#F7F2E7',
+  },
+  miniCheckDone: {
+    backgroundColor: COLORS.primaryDark,
+  },
+  miniCheckOverdue: {
+    backgroundColor: COLORS.amber,
+  },
+  realShelfPhoto: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: COLORS.white,
+    backgroundColor: COLORS.primarySoft,
   },
   alertBadge: {
     position: 'absolute',

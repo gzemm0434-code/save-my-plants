@@ -18,7 +18,7 @@ import { makeId } from '@/utils/careMath';
 import { normalizeForSearch } from '@/utils/search';
 import { compressImageForProxy } from './imageCompress';
 
-const MIN_PLANT_CONFIDENCE = 0.45;
+const MIN_PLANT_CONFIDENCE = 0.55;
 const REQUEST_TIMEOUT_MS = 25000;
 
 const VALID_ISSUES: IssueKey[] = [
@@ -421,6 +421,52 @@ export function parseIdentifyPayload(payload: unknown, language: Language): Iden
         careTip: buildLocalizedText(careTipText, language),
       };
 
+  const hasIssue = parsed.hasIssue === true;
+  const issueKey: IssueKey | undefined =
+    hasIssue &&
+    typeof parsed.issueKey === 'string' &&
+    VALID_ISSUES.includes(parsed.issueKey as IssueKey)
+      ? (parsed.issueKey as IssueKey)
+      : hasIssue
+        ? 'overwatering'
+        : undefined;
+  const issueFallback = issueKey ? ISSUE_FALLBACKS[issueKey] : undefined;
+  const issueTitleStr =
+    hasIssue && typeof parsed.issueTitle === 'string' && parsed.issueTitle.trim().length > 0
+      ? parsed.issueTitle.trim()
+      : issueFallback?.issueTitle[language];
+  const urgency: Severity | undefined = hasIssue
+    ? typeof parsed.urgency === 'string' && VALID_SEVERITIES.includes(parsed.urgency as Severity)
+      ? (parsed.urgency as Severity)
+      : issueFallback?.urgency ?? 'medium'
+    : 'low';
+  const healthSummaryStr =
+    typeof parsed.healthSummary === 'string' && parsed.healthSummary.trim().length > 0
+      ? parsed.healthSummary.trim()
+      : issueFallback?.summary[language];
+  const rawSteps = Array.isArray(parsed.rescueSteps) ? parsed.rescueSteps : [];
+  const rescueSteps: RescueStep[] | undefined =
+    hasIssue && issueFallback
+      ? [0, 1, 2].map((idx) => {
+          const item = rawSteps[idx] as { title?: unknown; detail?: unknown } | undefined;
+          const fbStep = issueFallback.steps[idx];
+          const titleStr =
+            typeof item?.title === 'string' && item.title.trim().length > 0
+              ? item.title.trim()
+              : fbStep.title[language];
+          const detailStr =
+            typeof item?.detail === 'string' && item.detail.trim().length > 0
+              ? item.detail.trim()
+              : fbStep.detail[language];
+          return {
+            id: `step_${idx + 1}`,
+            title: buildLocalizedText(titleStr, language, fbStep.title),
+            detail: buildLocalizedText(detailStr, language, fbStep.detail),
+            completed: false,
+          };
+        })
+      : undefined;
+
   return {
     status: 'ok',
     result: {
@@ -431,6 +477,17 @@ export function parseIdentifyPayload(payload: unknown, language: Language): Iden
       source: 'proxy',
       confidence,
       careProfile,
+      hasIssue,
+      issueKey,
+      issueTitle:
+        hasIssue && issueTitleStr
+          ? buildLocalizedText(issueTitleStr, language, issueFallback?.issueTitle)
+          : undefined,
+      urgency,
+      healthSummary: healthSummaryStr
+        ? buildLocalizedText(healthSummaryStr, language, issueFallback?.summary)
+        : undefined,
+      rescueSteps,
     },
   };
 }

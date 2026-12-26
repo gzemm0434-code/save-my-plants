@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,13 +9,11 @@ import { COLORS, FONTS, RADIUS, SHADOWS } from '@/theme';
 import { PlantIllustration } from '@/components/illustrations/PlantIllustration';
 import { triggerLightHaptic, triggerSuccessHaptic } from '@/services/haptics';
 
+const BRAND_LOGO = require('../../assets/brand-logo.png');
+
 type OnboardingStep = 'welcome' | 'first_plant';
 
-interface Props {
-  onSkip: () => void;
-}
-
-export function WelcomeScreen({ onSkip }: Props) {
+export function WelcomeScreen() {
   const language = useAppStore((s) => s.language);
   const setLanguage = useAppStore((s) => s.setLanguage);
   const openScanModal = useAppStore((s) => s.openScanModal);
@@ -93,10 +91,7 @@ export function WelcomeScreen({ onSkip }: Props) {
             >
               {/* Brand Logo */}
               <View style={styles.logoMark}>
-                <Ionicons name="leaf" size={30} color={COLORS.bg} />
-                <View style={styles.logoPlus}>
-                  <Ionicons name="add" size={12} color={COLORS.white} />
-                </View>
+                <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
               </View>
 
               <Text style={styles.brandTitle}>{t.brand}</Text>
@@ -162,7 +157,7 @@ export function WelcomeScreen({ onSkip }: Props) {
                     <Ionicons name="camera-outline" size={20} color="#A69980" />
                   </View>
                   <View style={[styles.ghostPot, styles.ghostPotCenter]}>
-                    <Ionicons name="leaf" size={26} color={COLORS.primary} />
+                    <Image source={BRAND_LOGO} style={styles.step2MiniLogo} resizeMode="cover" />
                   </View>
                   <View style={styles.ghostPot}>
                     <Ionicons name="flower-outline" size={20} color="#A69980" />
@@ -221,16 +216,7 @@ export function WelcomeScreen({ onSkip }: Props) {
                 <View style={styles.dot} />
                 <View style={[styles.dot, styles.dotActive]} />
               </View>
-              <Pressable
-                style={styles.skipBtn}
-                hitSlop={10}
-                onPress={() => {
-                  triggerLightHaptic();
-                  onSkip();
-                }}
-              >
-                <Text style={styles.skipText}>{t.welcome.skipForNow}</Text>
-              </Pressable>
+              <Text style={styles.requiredHint}>{t.welcome.requiredHint}</Text>
             </View>
           </>
         )}
@@ -300,27 +286,24 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   logoMark: {
-    width: 62,
-    height: 62,
-    borderRadius: 18,
-    backgroundColor: COLORS.primary,
+    width: 76,
+    height: 76,
+    borderRadius: 22,
+    backgroundColor: '#0A3C27',
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
     ...SHADOWS.card,
   },
-  logoPlus: {
-    position: 'absolute',
-    right: -5,
-    bottom: -5,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: COLORS.terracotta,
-    borderWidth: 2.5,
-    borderColor: COLORS.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
+  logoImage: {
+    width: 76,
+    height: 76,
+  },
+  step2MiniLogo: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
   },
   brandTitle: {
     fontFamily: FONTS.serifBold,
@@ -554,14 +537,11 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     flexShrink: 1,
   },
-  skipBtn: {
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  skipText: {
-    fontFamily: FONTS.sansSemi,
-    fontSize: 14,
-    color: COLORS.textSecondary,
-    textDecorationLine: 'underline',
+  requiredHint: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 12.5,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    paddingVertical: 6,
   },
 });

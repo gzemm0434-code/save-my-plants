@@ -32,6 +32,7 @@ import type {
   SoilCondition,
 } from '@/types/models';
 import { diagnosePlantLeaf, identifyPlantSpecies } from '@/services/aiDoctor';
+import { createThumbnailDataUri } from '@/services/imageCompress';
 import { scheduleThreeDayFollowUp } from '@/services/notifications';
 import { PlantIllustration } from '@/components/illustrations/PlantIllustration';
 import { PlantSetupControls } from '@/components/catalog/PlantSetupControls';
@@ -451,6 +452,8 @@ export function ScanScreen() {
         ? species.commonName[language].split(' ')[0]
         : diagnosis.identifiedName.split(' ')[0];
 
+      const thumbUri = await createThumbnailDataUri(photoUri ?? diagnosis.photoUri, photoBase64);
+
       let notificationId: string | undefined;
       if (enableReminder) {
         notificationId = await scheduleThreeDayFollowUp(
@@ -462,6 +465,7 @@ export function ScanScreen() {
 
       const finalDiagnosis: DiagnosisResult = {
         ...diagnosis,
+        photoUri: thumbUri,
         followUpDueAt: enableReminder
           ? new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString()
           : undefined,
@@ -472,6 +476,7 @@ export function ScanScreen() {
       const res = addPlant({
         speciesId: species?.id ?? 'custom',
         customSpeciesName: species ? undefined : diagnosis.identifiedName,
+        photoUri: thumbUri,
         nickname: plantName,
         roomSpot: 'living_windowsill',
         potColor: species?.defaultPotColor ?? '#C86D51',
@@ -496,45 +501,100 @@ export function ScanScreen() {
     }
   };
 
-  const handleSaveIdentifiedToShelf = () => {
-    if (!identified) return;
-    const sp = identified.speciesId !== 'custom' ? getSpeciesById(identified.speciesId) : undefined;
-    const care = identified.careProfile;
-    const displayName = sp ? sp.commonName[language] : identified.speciesName;
-    const finalNickname = nickname.trim() || displayName.split(' ')[0];
-    const profileForMatch = sp ?? care ?? {
-      idealLight: 'bright_indirect' as LightLevel,
-      idealSoil: 'slightly_moist' as SoilCondition,
-      wateringDays: 7,
-    };
-    const rec = evaluatePlantMatch(profileForMatch, setupSoil, setupLight);
-    const wateringDays = sp?.wateringDays ?? care?.wateringDays ?? 7;
-    const nextOffsetDays = rec.adjustedNextWaterDays === 0 ? wateringDays : 1;
-
-    const res = addPlant({
-      speciesId: sp?.id ?? 'custom',
-      customSpeciesName: sp ? undefined : identified.speciesName,
-      aiCareProfile: sp ? undefined : care,
-      nickname: finalNickname,
-      roomSpot,
-      potColor,
-      currentSoil: setupSoil,
-      currentLight: setupLight,
-      wateringDays,
-      lastWateredAt: new Date(
-        Date.now() - (setupSoil === 'dry' ? nextOffsetDays : 1) * 24 * 60 * 60 * 1000,
-      ).toISOString(),
-    });
-
-    if (!res.ok && res.blockedByLimit) {
+  const handleSaveIdentifiedToShelf = async () => {
+    if (!identified || saving) return;
+    const { isPro: currentPro, plants: currentPlants } = useAppStore.getState();
+    if (!currentPro && currentPlants.length >= 3) {
+      setPaywallGate('shelf_limit');
       triggerWarningHaptic();
       return;
     }
 
-    triggerSuccessHaptic();
-    showToast(interpolate(t.shelf.savedToast, { name: finalNickname }), '🌿', 'success');
-    handleClose();
-    setActiveTab('shelf');
+    setSaving(true);
+    try {
+      const sp = identified.speciesId !== 'custom' ? getSpeciesById(identified.speciesId) : undefined;
+      const care = identified.careProfile;
+      const displayName = sp ? sp.commonName[language] : identified.speciesName;
+      const finalNickname = nickname.trim() || displayName.split(' ')[0];
+      const profileForMatch = sp ?? care ?? {
+        idealLight: 'bright_indirect' as LightLevel,
+        idealSoil: 'slightly_moist' as SoilCondition,
+        wateringDays: 7,
+      };
+      const rec = evaluatePlantMatch(profileForMatch, setupSoil, setupLight);
+      const wateringDays = sp?.wateringDays ?? care?.wateringDays ?? 7;
+      const nextOffsetDays = rec.adjustedNextWaterDays === 0 ? wateringDays : 1;
+      const thumbUri = await createThumbnailDataUri(photoUri, photoBase64);
+
+      let activeDiagnosis: DiagnosisResult | undefined;
+      if (identified.hasIssue && identified.issueKey && identified.rescueSteps && identified.issueTitle) {
+        let notificationId: string | undefined;
+        if (enableReminder) {
+          notificationId = await scheduleThreeDayFollowUp(
+            finalNickname,
+            t.detail.followUpTitle,
+            t.scan.reminderToggleTitle,
+          );
+        }
+        const petCats = sp?.petSafeCats ?? care?.petSafeCats ?? true;
+        const petDogs = sp?.petSafeDogs ?? care?.petSafeDogs ?? true;
+        activeDiagnosis = {
+          id: `diag_id_${Date.now().toString(36)}`,
+          source: 'proxy',
+          photoUri: thumbUri,
+          identifiedSpeciesId: sp?.id,
+          identifiedName: displayName,
+          botanicalName: sp?.botanicalName ?? identified.botanicalName,
+          confidence: identified.confidence,
+          issueKey: identified.issueKey,
+          issueTitle: identified.issueTitle,
+          urgency: identified.urgency ?? 'medium',
+          summary: identified.healthSummary ?? identified.issueTitle,
+          soilInput: setupSoil,
+          lightInput: setupLight,
+          petSafe: petCats && petDogs,
+          petSafeCats: petCats,
+          petSafeDogs: petDogs,
+          toxicityNote: sp?.toxicityNote ?? care?.toxicityNote,
+          rescueSteps: identified.rescueSteps,
+          diagnosedAt: new Date().toISOString(),
+          followUpDueAt: enableReminder
+            ? new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString()
+            : undefined,
+          followUpDone: false,
+          notificationId,
+        };
+      }
+
+      const res = addPlant({
+        speciesId: sp?.id ?? 'custom',
+        customSpeciesName: sp ? undefined : identified.speciesName,
+        aiCareProfile: sp ? undefined : care,
+        photoUri: thumbUri,
+        nickname: finalNickname,
+        roomSpot,
+        potColor,
+        currentSoil: setupSoil,
+        currentLight: setupLight,
+        wateringDays,
+        lastWateredAt: new Date(
+          Date.now() - (setupSoil === 'dry' ? nextOffsetDays : 1) * 24 * 60 * 60 * 1000,
+        ).toISOString(),
+        activeDiagnosis,
+      });
+
+      if (!res.ok && res.blockedByLimit) {
+        triggerWarningHaptic();
+        return;
+      }
+
+      triggerSuccessHaptic();
+      showToast(interpolate(t.shelf.savedToast, { name: finalNickname }), '🌿', 'success');
+      handleClose();
+      setActiveTab('shelf');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const isIdentify = scanMode === 'identify';
@@ -1049,6 +1109,122 @@ export function ScanScreen() {
               </View>
             )}
 
+            {/* Health Check Result Card (Disease / Pest / Healthy) */}
+            {identified.hasIssue && identified.issueTitle ? (
+              <View style={styles.healthIssueCard}>
+                <View style={styles.badgeRow}>
+                  <View style={styles.healthIssuePill}>
+                    <Ionicons name="medkit-outline" size={12} color={COLORS.danger} />
+                    <Text style={styles.healthIssuePillText}>
+                      {t.scan.healthCheckTitle} · {t.scan.healthIssueBadge}
+                    </Text>
+                  </View>
+                  {identified.urgency && (
+                    <View
+                      style={[
+                        styles.urgencyPill,
+                        {
+                          backgroundColor:
+                            identified.urgency === 'high'
+                              ? COLORS.dangerSoft
+                              : identified.urgency === 'medium'
+                                ? COLORS.amberSoft
+                                : COLORS.primarySoft,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.urgencyText,
+                          {
+                            color:
+                              identified.urgency === 'high'
+                                ? COLORS.danger
+                                : identified.urgency === 'medium'
+                                  ? '#A16207'
+                                  : COLORS.primaryDark,
+                          },
+                        ]}
+                      >
+                        {t.scan.urgencyLabel}:{' '}
+                        {identified.urgency === 'high'
+                          ? t.scan.urgencyHigh
+                          : identified.urgency === 'medium'
+                            ? t.scan.urgencyMedium
+                            : t.scan.urgencyLow}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                <Text style={styles.healthIssueTitle}>{identified.issueTitle[language]}</Text>
+                {Boolean(identified.healthSummary?.[language]) && (
+                  <Text style={styles.resultSummary}>{identified.healthSummary?.[language]}</Text>
+                )}
+
+                {identified.rescueSteps && identified.rescueSteps.length > 0 && (
+                  <View style={styles.identifyRescueList}>
+                    {identified.rescueSteps.map((rs, idx) => {
+                      const locked = !isPro && idx > 0;
+                      return (
+                        <View key={rs.id} style={[styles.rescueStep, locked && styles.rescueStepLocked]}>
+                          <View style={[styles.stepNum, locked && { backgroundColor: COLORS.amberSoft }]}>
+                            <Text style={[styles.stepNumText, locked && { color: COLORS.amber }]}>
+                              {locked ? '🔒' : String(idx + 1)}
+                            </Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.rsTitle}>
+                              {locked ? t.scan.unlockRescueTitle : rs.title[language]}
+                            </Text>
+                            <Text style={styles.rsDetail}>
+                              {locked ? t.scan.unlockRescueSub : rs.detail[language]}
+                            </Text>
+                          </View>
+                        </View>
+                      );
+                    })}
+                    {!isPro && (
+                      <Pressable
+                        style={styles.unlockStepsBtn}
+                        onPress={() => setPaywallGate('rescue_guide')}
+                      >
+                        <Text style={styles.unlockStepsText}>👑 {t.scan.unlockRescueTitle}</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                )}
+
+                <View style={styles.reminderInlineRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.remTitle}>🔔 {t.scan.reminderToggleTitle}</Text>
+                    <Text style={styles.remSub}>{t.scan.reminderToggleSub}</Text>
+                  </View>
+                  <Switch
+                    value={enableReminder}
+                    onValueChange={(v) => {
+                      triggerLightHaptic();
+                      setEnableReminder(v);
+                    }}
+                    trackColor={{ false: '#D4CFC2', true: COLORS.primary }}
+                    thumbColor={COLORS.white}
+                  />
+                </View>
+              </View>
+            ) : (
+              <View style={styles.healthOkCard}>
+                <View style={styles.healthOkHead}>
+                  <Ionicons name="checkmark-circle" size={19} color={COLORS.primary} />
+                  <Text style={styles.healthOkTitle}>
+                    {t.scan.healthCheckTitle}: {t.scan.healthHealthyTitle}
+                  </Text>
+                </View>
+                <Text style={styles.healthOkBody}>
+                  {identified.healthSummary?.[language] || t.scan.healthHealthySub}
+                </Text>
+              </View>
+            )}
+
             {/* Pet Safety respecting 1 Free rule */}
             {activePetKey && (
               <Pressable
@@ -1098,8 +1274,14 @@ export function ScanScreen() {
               onChangeLight={setSetupLight}
             />
 
-            <Pressable style={styles.saveBtn} onPress={handleSaveIdentifiedToShelf}>
-              <Text style={styles.saveBtnText}>🌿 {t.scan.saveToShelfCta}</Text>
+            <Pressable
+              style={[styles.saveBtn, saving && { opacity: 0.7 }]}
+              disabled={saving}
+              onPress={() => void handleSaveIdentifiedToShelf()}
+            >
+              <Text style={styles.saveBtnText}>
+                {saving ? t.scan.saving : `🌿 ${t.scan.saveToShelfCta}`}
+              </Text>
             </Pressable>
 
             <Pressable style={styles.rescanBtn} onPress={resetAll}>
@@ -1805,6 +1987,70 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     color: COLORS.text,
+  },
+  healthIssueCard: {
+    backgroundColor: COLORS.card,
+    borderRadius: 20,
+    padding: 15,
+    borderWidth: 1.5,
+    borderColor: '#EBC2BC',
+    gap: 10,
+  },
+  healthIssuePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.dangerSoft,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  healthIssuePillText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 11,
+    color: COLORS.danger,
+  },
+  healthIssueTitle: {
+    fontFamily: FONTS.serifBold,
+    fontSize: 19,
+    color: COLORS.text,
+  },
+  identifyRescueList: {
+    gap: 10,
+    paddingTop: 2,
+  },
+  reminderInlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 10,
+  },
+  healthOkCard: {
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: '#CBE0D1',
+    padding: 14,
+    gap: 4,
+  },
+  healthOkHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  healthOkTitle: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 13.5,
+    color: COLORS.primaryDark,
+    flex: 1,
+  },
+  healthOkBody: {
+    fontFamily: FONTS.sans,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.textSecondary,
   },
   resultCard: {
     backgroundColor: COLORS.card,

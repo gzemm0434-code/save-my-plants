@@ -37,7 +37,7 @@ export const tr: TranslationDict = {
     scanCardSub: 'Türü, bakım planını ve pet güvenliğini otomatik bulur.',
     catalogCardTitle: '100 Bitki & Çiçekten Seç',
     catalogCardSub: 'Konumunu seç, canlı toprak ve ışık önerisi al.',
-    skipForNow: 'Şimdilik atla',
+    requiredHint: 'Ahşap rafını açmak için ilk bitkini tanımla.',
   },
   header: {
     petMode: 'Pet Modu',
@@ -102,6 +102,7 @@ export const tr: TranslationDict = {
     proRescueBlur: 'Tam 3 adımlı kurtarma listesi PRO özelliğidir.',
     potColorLabel: 'Saksı Rengi',
     potColorUpdated: 'Saksı rengi güncellendi!',
+    wateredOnceHint: 'Günde en fazla 1 kez sulanabilir · Yarın tekrar sulanabilir',
   },
   addSheet: {
     title: "Save My Plants'e Ekle",
@@ -172,6 +173,11 @@ export const tr: TranslationDict = {
     reminderToggleSub: 'Bakım sekmesine kontrol kartı ekler ve yerel bildirim planlar.',
     saveToShelfCta: 'Rafıma Kaydet',
     rescanCta: 'Başka Yaprak Tara',
+    healthCheckTitle: 'Sağlık Kontrolü',
+    healthHealthyTitle: 'Sağlıklı Görünüyor!',
+    healthHealthySub: 'Bitkinde görünür bir hastalık, zararlı veya stres tespit edilmedi.',
+    healthIssueBadge: 'Sorun Tespit Edildi',
+    saving: 'Kaydediliyor...',
   },
   catalog: {
     title: '100 Bitki & Çiçek',
@@ -212,6 +218,12 @@ export const tr: TranslationDict = {
     allCaughtUp: 'Bugünkü tüm görevler tamam! Rafın harika görünüyor.',
     emptyTitle: 'Henüz bakım görevi yok',
     emptyBody: 'Otomatik sulama takvimi oluşturmak için rafına bitki ekle.',
+    calendarTitle: 'Bakım Takvimi',
+    selectedDayEmpty: 'Bu gün için planlanmış sulama veya kontrol yok.',
+    scheduledBadge: 'Sulama',
+    checkupBadge: 'Kontrol',
+    wateredTodayLabel: 'Bugün sulandı',
+    todayBtn: 'Bugün',
   },
   guide: {
     title: '100 Tür Rehberi & Semptomlar',

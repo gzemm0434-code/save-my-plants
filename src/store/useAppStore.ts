@@ -11,7 +11,7 @@ import type {
   TabId,
   ToastMessage,
 } from '@/types/models';
-import { makeId } from '@/utils/careMath';
+import { isSameDay, makeId } from '@/utils/careMath';
 import { appStorage } from './storage';
 
 export const FREE_SHELF_LIMIT = 3;
@@ -69,7 +69,7 @@ interface AppState {
   };
   removePlant: (id: string) => void;
   updatePlantPotColor: (id: string, potColor: PotColorHex) => void;
-  markWateredToday: (id: string) => void;
+  markWateredToday: (id: string) => boolean;
   toggleRescueStep: (plantId: string, stepId: string) => void;
   completeFollowUpCheck: (plantId: string) => void;
   incrementAiScans: () => void;
@@ -169,7 +169,13 @@ export const useAppStore = create<AppState>()(
         })),
 
       markWateredToday: (id) => {
+        const state = get();
+        const target = state.plants.find((p) => p.id === id);
+        if (!target) return false;
         const now = new Date().toISOString();
+        if (isSameDay(target.lastWateredAt, now)) {
+          return false;
+        }
         set((s) => ({
           plants: s.plants.map((p) =>
             p.id !== id
@@ -185,6 +191,7 @@ export const useAppStore = create<AppState>()(
                 },
           ),
         }));
+        return true;
       },
 
       toggleRescueStep: (plantId, stepId) =>

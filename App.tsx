@@ -35,7 +35,6 @@ import { ToastBanner } from '@/components/modals/ToastBanner';
 
 function AppContent() {
   const hasCompletedOnboarding = useAppStore((s) => s.hasCompletedOnboarding);
-  const completeOnboarding = useAppStore((s) => s.completeOnboarding);
   const activeTab = useAppStore((s) => s.activeTab);
   const setProStatus = useAppStore((s) => s.setProStatus);
   const [hydrated, setHydrated] = useState(() => useAppStore.persist.hasHydrated());
@@ -59,21 +58,14 @@ function AppContent() {
     });
   }, [setProStatus]);
 
-  const handleFinishOnboarding = () => {
+  useEffect(() => {
+    fadeAnim.setValue(0.6);
     Animated.timing(fadeAnim, {
-      toValue: 0,
-      duration: 180,
+      toValue: 1,
+      duration: 260,
       useNativeDriver: true,
-    }).start(() => {
-      completeOnboarding();
-      fadeAnim.setValue(0);
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 280,
-        useNativeDriver: true,
-      }).start();
-    });
-  };
+    }).start();
+  }, [hasCompletedOnboarding, fadeAnim]);
 
   if (!hydrated) {
     return (
@@ -89,7 +81,7 @@ function AppContent() {
         {!hasCompletedOnboarding ? (
           <>
             <StatusBar style="dark" />
-            <WelcomeScreen onSkip={handleFinishOnboarding} />
+            <WelcomeScreen />
           </>
         ) : (
           <SafeAreaView style={styles.root} edges={['top']}>

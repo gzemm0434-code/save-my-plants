@@ -35,7 +35,7 @@ export const en = {
     scanCardSub: 'Identifies species, care plan & pet safety automatically.',
     catalogCardTitle: 'Pick from 100 Plants & Flowers',
     catalogCardSub: 'Choose room spot & get live soil and light advice.',
-    skipForNow: 'Skip for now',
+    requiredHint: 'Add your first plant to unlock your wooden shelf.',
   },
   header: {
     petMode: 'Pet Mode',
@@ -100,6 +100,7 @@ export const en = {
     proRescueBlur: 'Full 3-step rescue checklist is a PRO feature.',
     potColorLabel: 'Pot Color',
     potColorUpdated: 'Pot color updated!',
+    wateredOnceHint: 'Can be watered at most once per day · Water again tomorrow',
   },
   addSheet: {
     title: 'Add to Save My Plants',
@@ -170,6 +171,11 @@ export const en = {
     reminderToggleSub: 'Adds a follow-up card to Care and schedules a local reminder.',
     saveToShelfCta: 'Save to My Shelf',
     rescanCta: 'Scan Another Leaf',
+    healthCheckTitle: 'Health Check',
+    healthHealthyTitle: 'Looks Healthy!',
+    healthHealthySub: 'No visible disease, pests, or stress detected on your plant.',
+    healthIssueBadge: 'Issue Detected',
+    saving: 'Saving...',
   },
   catalog: {
     title: '100 Plants & Flowers',
@@ -210,6 +216,12 @@ export const en = {
     allCaughtUp: 'All caught up for today! Your shelf is thriving.',
     emptyTitle: 'No care tasks yet',
     emptyBody: 'Add plants to your wooden shelf to build an automatic watering schedule.',
+    calendarTitle: 'Care Calendar',
+    selectedDayEmpty: 'No watering or checkup scheduled for this day.',
+    scheduledBadge: 'Watering',
+    checkupBadge: 'Checkup',
+    wateredTodayLabel: 'Watered today',
+    todayBtn: 'Today',
   },
   guide: {
     title: '100-Species Guide & Symptoms',

@@ -133,6 +133,7 @@ export interface ShelfPlant {
   speciesId: string;
   customSpeciesName?: string;
   aiCareProfile?: AiCareProfile;
+  photoUri?: string;
   nickname: string;
   roomSpot: RoomSpotKey;
   potColor: PotColorHex;
@@ -202,6 +203,12 @@ export interface IdentifyResult {
   source: 'proxy';
   confidence: number;
   careProfile?: AiCareProfile;
+  hasIssue?: boolean;
+  issueKey?: IssueKey;
+  issueTitle?: LocalizedText;
+  urgency?: Severity;
+  healthSummary?: LocalizedText;
+  rescueSteps?: RescueStep[];
 }
 
 export interface AiRejection {

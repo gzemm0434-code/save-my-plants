@@ -37,7 +37,7 @@ export const es: TranslationDict = {
     scanCardSub: 'Identifica la especie, cuidado y seguridad automáticamente.',
     catalogCardTitle: 'Elegir de 100 Plantas y Flores',
     catalogCardSub: 'Elige lugar y recibe consejos en vivo de tierra y luz.',
-    skipForNow: 'Omitir por ahora',
+    requiredHint: 'Añade tu primera planta para abrir tu estante de madera.',
   },
   header: {
     petMode: 'Modo Mascotas',
@@ -102,6 +102,7 @@ export const es: TranslationDict = {
     proRescueBlur: 'La lista completa de rescate en 3 pasos es PRO.',
     potColorLabel: 'Color de Maceta',
     potColorUpdated: '¡Color de maceta actualizado!',
+    wateredOnceHint: 'Máximo 1 riego por día · Podrás regarla de nuevo mañana',
   },
   addSheet: {
     title: 'Añadir a Save My Plants',
@@ -172,6 +173,11 @@ export const es: TranslationDict = {
     reminderToggleSub: 'Añade seguimiento en Cuidado y programa alerta local.',
     saveToShelfCta: 'Guardar en Mi Estante',
     rescanCta: 'Escanear Otra Hoja',
+    healthCheckTitle: 'Chequeo de Salud',
+    healthHealthyTitle: '¡Se Ve Sana!',
+    healthHealthySub: 'No se detectaron enfermedades, plagas ni estrés visible en tu planta.',
+    healthIssueBadge: 'Problema Detectado',
+    saving: 'Guardando...',
   },
   catalog: {
     title: '100 Plantas y Flores',
@@ -212,6 +218,12 @@ export const es: TranslationDict = {
     allCaughtUp: '¡Todo listo por hoy! Tu estante está radiante.',
     emptyTitle: 'Sin tareas aún',
     emptyBody: 'Añade plantas a tu estante para crear tu calendario automático.',
+    calendarTitle: 'Calendario de Cuidado',
+    selectedDayEmpty: 'Sin riegos ni revisiones programadas para este día.',
+    scheduledBadge: 'Riego',
+    checkupBadge: 'Revisión',
+    wateredTodayLabel: 'Regada hoy',
+    todayBtn: 'Hoy',
   },
   guide: {
     title: 'Guía de 100 Especies y Síntomas',

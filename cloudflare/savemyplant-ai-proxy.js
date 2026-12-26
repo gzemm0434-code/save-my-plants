@@ -4,7 +4,7 @@ const MAX_IMAGE_BASE64_CHARS = 3500000;
 const RATE_LIMIT_MAX_REQUESTS = 15;
 const RATE_LIMIT_WINDOW_MS = 60000;
 const UPSTREAM_TIMEOUT_MS = 20000;
-const MIN_PLANT_CONFIDENCE = 0.45;
+const MIN_PLANT_CONFIDENCE = 0.55;
 
 const ALLOWED_LANGUAGES = ['en', 'tr', 'es', 'de'];
 const LANGUAGE_NAMES = {
@@ -41,7 +41,8 @@ const DEFAULT_UNCLEAR_MESSAGES = {
 const SYSTEM_INSTRUCTION =
   'You are SaveMyPlant Vision AI, a strict botanical health and plant identification assistant. ' +
   'CRITICAL GUARDRAIL: Inspect the image first. Set isPlant=true and status="OK" ONLY when a real living plant, houseplant, flower, leaf, stem, succulent, cactus, herb, or potted plant is clearly visible and sharp enough to analyze. ' +
-  'If the image is blurry, too dark, overexposed, blank, obstructed, or shows anything other than a real plant (human face, hand, pet, keyboard, cup, table, wall, car, food, drawing, screenshot, or random object), set status="UNCLEAR", isPlant=false, and provide a short polite rejectionReason in the requested language. Never guess or hallucinate a species or diagnosis when unclear. ' +
+  'If the image is blurry, too dark, overexposed, blank, obstructed, silly, or shows anything other than a real plant (human face, hand, pet, keyboard, cup, table, wall, car, food, meme, drawing, screenshot, or random object), set status="UNCLEAR", isPlant=false, confidence below 0.3, and provide a short polite rejectionReason in the requested language. Never guess or hallucinate a species or diagnosis when unclear. ' +
+  'Always also inspect for visible plant diseases, pests, leaf spots, yellowing, browning, wilting, or stress. ' +
   'Always respond strictly with valid JSON matching the requested schema, with no markdown code fences or extra text.';
 
 const IDENTIFY_SCHEMA = {
@@ -65,6 +66,22 @@ const IDENTIFY_SCHEMA = {
     petSafeDogs: { type: 'BOOLEAN' },
     toxicityNote: { type: 'STRING' },
     careTip: { type: 'STRING' },
+    hasIssue: { type: 'BOOLEAN' },
+    issueKey: { type: 'STRING', enum: ALLOWED_ISSUES },
+    issueTitle: { type: 'STRING' },
+    urgency: { type: 'STRING', enum: ALLOWED_SEVERITIES },
+    healthSummary: { type: 'STRING' },
+    rescueSteps: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        required: ['title', 'detail'],
+        properties: {
+          title: { type: 'STRING' },
+          detail: { type: 'STRING' },
+        },
+      },
+    },
   },
 };
 
@@ -157,11 +174,11 @@ async function authorizeRequest(_request, _env) {
 function buildIdentifyPrompt(language) {
   const langName = LANGUAGE_NAMES[language];
   return [
-    'Mode: PLANT IDENTIFICATION.',
+    'Mode: PLANT IDENTIFICATION AND HEALTH CHECK.',
     'Write all human-readable fields naturally in ' + langName + '.',
     'If photo is blurry, dark, unreadable, or NOT a real plant/leaf/flower, return:',
     '{"status":"UNCLEAR","isPlant":false,"confidence":0.1,"rejectionReason":"<short polite message in ' + langName + '>"}',
-    'Otherwise return JSON with:',
+    'Otherwise identify the plant AND check for visible diseases, pests, spots, yellowing, browning, or stress. Return JSON with:',
     'status ("OK"), isPlant (true), confidence (0..1), rejectionReason (""),',
     'commonName (in ' + langName + '), botanicalName (Latin binomial),',
     'category ("plant" or "flower"), wateringDays (integer 1..60),',
@@ -172,7 +189,13 @@ function buildIdentifyPrompt(language) {
     'petSafe (boolean true only if safe for BOTH cats and dogs),',
     'petSafeCats (boolean), petSafeDogs (boolean),',
     'toxicityNote (1 concise sentence in ' + langName + '),',
-    'careTip (1-2 concise care sentences in ' + langName + ').',
+    'careTip (1-2 concise care sentences in ' + langName + '),',
+    'hasIssue (boolean: true if any disease, pest, leaf damage, rot, scorch, wilting, or nutrient deficiency is visible; false if plant looks healthy),',
+    'issueKey (only if hasIssue=true, one of: "overwatering"|"underwatering"|"sunburn"|"fungal_spot"|"spider_mites"|"low_light_stress"|"nutrient_deficiency"),',
+    'issueTitle (short clear title in ' + langName + ' if hasIssue=true, else ""),',
+    'urgency ("low"|"medium"|"high"),',
+    'healthSummary (1 concise sentence in ' + langName + ' describing the detected issue or confirming it looks healthy),',
+    'rescueSteps (if hasIssue=true, array of EXACTLY 3 objects with "title" and "detail" in ' + langName + '; else empty array []).',
   ].join('\n');
 }
 
@@ -262,6 +285,19 @@ function sanitizeImageBase64(raw) {
   return data.replace(/\s+/g, '');
 }
 
+function normalizeSteps(rawSteps) {
+  const arr = Array.isArray(rawSteps) ? rawSteps : [];
+  const steps = [];
+  for (let i = 0; i < 3; i = i + 1) {
+    const step = arr[i] && typeof arr[i] === 'object' ? arr[i] : {};
+    steps.push({
+      title: cleanString(step.title, ''),
+      detail: cleanString(step.detail, ''),
+    });
+  }
+  return steps;
+}
+
 function normalizeModelOutput(parsed, mode, language) {
   if (!parsed || typeof parsed !== 'object') {
     return null;
@@ -302,6 +338,7 @@ function normalizeModelOutput(parsed, mode, language) {
     const rawDays = typeof parsed.wateringDays === 'number' && isFinite(parsed.wateringDays)
       ? Math.round(parsed.wateringDays)
       : 7;
+    const hasIssue = parsed.hasIssue === true;
     return {
       status: 'OK',
       isPlant: true,
@@ -320,17 +357,13 @@ function normalizeModelOutput(parsed, mode, language) {
       petSafeDogs: petSafeDogs,
       toxicityNote: cleanString(parsed.toxicityNote, ''),
       careTip: cleanString(parsed.careTip, ''),
+      hasIssue: hasIssue,
+      issueKey: hasIssue && ALLOWED_ISSUES.indexOf(parsed.issueKey) !== -1 ? parsed.issueKey : '',
+      issueTitle: hasIssue ? cleanString(parsed.issueTitle, '') : '',
+      urgency: hasIssue && ALLOWED_SEVERITIES.indexOf(parsed.urgency) !== -1 ? parsed.urgency : 'low',
+      healthSummary: cleanString(parsed.healthSummary, ''),
+      rescueSteps: hasIssue ? normalizeSteps(parsed.rescueSteps) : [],
     };
-  }
-
-  const rawSteps = Array.isArray(parsed.rescueSteps) ? parsed.rescueSteps : [];
-  const rescueSteps = [];
-  for (let i = 0; i < 3; i = i + 1) {
-    const step = rawSteps[i] && typeof rawSteps[i] === 'object' ? rawSteps[i] : {};
-    rescueSteps.push({
-      title: cleanString(step.title, ''),
-      detail: cleanString(step.detail, ''),
-    });
   }
 
   return {
@@ -348,7 +381,7 @@ function normalizeModelOutput(parsed, mode, language) {
     petSafeCats: petSafeCats,
     petSafeDogs: petSafeDogs,
     toxicityNote: cleanString(parsed.toxicityNote, ''),
-    rescueSteps: rescueSteps,
+    rescueSteps: normalizeSteps(parsed.rescueSteps),
   };
 }
 

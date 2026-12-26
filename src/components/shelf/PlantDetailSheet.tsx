@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Alert,
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -49,9 +50,12 @@ export function PlantDetailSheet() {
   const petUnlocked = isPro || revealedPetSpeciesIds.includes(profile.petCheckKey);
   const petSafe = profile.petSafeCats && profile.petSafeDogs;
   const speciesTitle = plant.customSpeciesName || (species ? species.commonName[language] : plant.nickname);
+  const realPhoto = plant.photoUri || plant.activeDiagnosis?.photoUri;
 
   const handleWaterToday = () => {
-    markWateredToday(plant.id);
+    if (status.wateredToday) return;
+    const didWater = markWateredToday(plant.id);
+    if (!didWater) return;
     triggerSuccessHaptic();
     showToast(
       interpolate(t.shelf.wateredToast, { name: plant.nickname, n: plant.wateringDays }),
@@ -94,15 +98,19 @@ export function PlantDetailSheet() {
           <View style={styles.handle} />
 
           <View style={styles.topRow}>
-            <View style={styles.heroArt}>
-              <PlantIllustration
-                archetype={profile.visualArchetype}
-                potColor={plant.potColor}
-                bloomColor={profile.bloomColor}
-                size={84}
-                isYellowing={status.isOverdue}
-                isDrooping={status.isOverdue}
-              />
+            <View style={[styles.heroArt, realPhoto ? { overflow: 'hidden' } : null]}>
+              {realPhoto ? (
+                <Image source={{ uri: realPhoto }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+              ) : (
+                <PlantIllustration
+                  archetype={profile.visualArchetype}
+                  potColor={plant.potColor}
+                  bloomColor={profile.bloomColor}
+                  size={84}
+                  isYellowing={status.isOverdue}
+                  isDrooping={status.isOverdue}
+                />
+              )}
             </View>
             <View style={styles.heroInfo}>
               <Text style={styles.nickname}>{plant.nickname}</Text>
@@ -158,6 +166,7 @@ export function PlantDetailSheet() {
             </View>
 
             <Pressable
+              disabled={status.wateredToday}
               style={[styles.waterBtn, status.wateredToday && styles.waterBtnDone]}
               onPress={handleWaterToday}
             >
@@ -170,6 +179,9 @@ export function PlantDetailSheet() {
                 {status.wateredToday ? t.detail.alreadyWateredCta : t.detail.waterTodayCta}
               </Text>
             </Pressable>
+            {status.wateredToday && (
+              <Text style={styles.oncePerDayHint}>{t.detail.wateredOnceHint}</Text>
+            )}
 
             {/* Live Pot Color Picker for Shelf Plants */}
             <View style={styles.potPickerCard}>
@@ -484,12 +496,20 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   waterBtnDone: {
-    backgroundColor: '#568568',
+    backgroundColor: '#5E8A6E',
+    opacity: 0.78,
   },
   waterBtnText: {
     fontFamily: FONTS.sansBold,
     fontSize: 15,
     color: COLORS.white,
+  },
+  oncePerDayHint: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 11.5,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    marginTop: -6,
   },
   sectionTitle: {
     fontFamily: FONTS.serifBold,

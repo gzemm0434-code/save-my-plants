@@ -1,10 +1,12 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, FONTS, RADIUS } from '@/theme';
 import { useAppStore } from '@/store/useAppStore';
 import { getDict } from '@/i18n';
 import { triggerLightHaptic } from '@/services/haptics';
+
+const BRAND_LOGO = require('../../../assets/brand-logo.png');
 
 export function AppHeader() {
   const language = useAppStore((s) => s.language);
@@ -36,10 +38,7 @@ export function AppHeader() {
         }}
       >
         <View style={styles.logoBox}>
-          <Ionicons name="leaf" size={16} color={COLORS.bg} />
-          <View style={styles.logoPlus}>
-            <Ionicons name="add" size={8} color={COLORS.white} />
-          </View>
+          <Image source={BRAND_LOGO} style={styles.logoImage} resizeMode="cover" />
         </View>
         <Text style={styles.brandText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
           {t.brand}
@@ -111,26 +110,18 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   logoBox: {
-    width: 30,
-    height: 30,
+    width: 32,
+    height: 32,
     borderRadius: 9,
-    backgroundColor: COLORS.primary,
+    backgroundColor: '#0A3C27',
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  logoPlus: {
-    position: 'absolute',
-    right: -3,
-    bottom: -3,
-    width: 13,
-    height: 13,
-    borderRadius: 7,
-    backgroundColor: COLORS.terracotta,
-    borderWidth: 1.5,
-    borderColor: COLORS.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
+  logoImage: {
+    width: 32,
+    height: 32,
   },
   brandText: {
     fontFamily: FONTS.sansBold,
