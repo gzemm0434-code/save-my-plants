@@ -17,8 +17,10 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.savemyplants.app",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false,
         "CFBundleAllowMixedLocalizations": true,
         "NSCameraUsageDescription": "Save My Plants uses your camera to scan sick leaves and provide AI diagnosis and a 3-step rescue plan.",
         "NSPhotoLibraryUsageDescription": "Save My Plants accesses your photo library so you can select plant photos for AI diagnosis and health tracking.",

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppStore } from '@/store/useAppStore';
@@ -7,7 +7,8 @@ import { getDict } from '@/i18n';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '@/theme';
 import type { PlanId } from '@/types/models';
 import { restoreSubscriptions, SUBSCRIPTION_PLANS } from '@/services/subscription';
-import { triggerLightHaptic, triggerSuccessHaptic } from '@/services/haptics';
+import { LEGAL_URLS } from '@/config/legal';
+import { triggerLightHaptic, triggerSuccessHaptic, triggerWarningHaptic } from '@/services/haptics';
 
 export function ProScreen() {
   const language = useAppStore((s) => s.language);
@@ -24,6 +25,22 @@ export function ProScreen() {
   const [freeTrialOn, setFreeTrialOn] = useState(true);
 
   const t = getDict(language);
+
+  const openLegalUrl = async (url: string) => {
+    triggerLightHaptic();
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (!supported) {
+        triggerWarningHaptic();
+        showToast(t.pro.linkError, '⚠️', 'warning');
+        return;
+      }
+      await Linking.openURL(url);
+    } catch {
+      triggerWarningHaptic();
+      showToast(t.pro.linkError, '⚠️', 'warning');
+    }
+  };
 
   const handleRestore = async () => {
     triggerLightHaptic();
@@ -110,7 +127,7 @@ export function ProScreen() {
             ))}
           </View>
 
-          {/* 7-Day Free Trial Toggle */}
+          {/* 3-Day Free Trial Toggle (Yearly Plan) */}
           <View style={styles.trialRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.trialTitle}>{t.pro.trialTitle}</Text>
@@ -132,6 +149,7 @@ export function ProScreen() {
             {SUBSCRIPTION_PLANS.map((plan) => {
               const info = planMeta(plan.id);
               const selected = selectedPlan === plan.id;
+              const isYearly = plan.id === 'yearly';
               return (
                 <Pressable
                   key={plan.id}
@@ -146,11 +164,13 @@ export function ProScreen() {
                       <Text style={styles.bestBadgeText}>{info.badge}</Text>
                     </View>
                   )}
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, paddingRight: 10 }}>
                     <Text style={styles.planTitle}>{info.title}</Text>
                     <Text style={styles.planSub}>{info.sub}</Text>
                   </View>
-                  <Text style={styles.planPrice}>{plan.priceLabel}</Text>
+                  <Text style={[styles.planPrice, isYearly && styles.yearlyPriceProminent]}>
+                    {plan.priceLabel}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -160,12 +180,12 @@ export function ProScreen() {
             style={styles.ctaBtn}
             onPress={() => {
               triggerLightHaptic();
-              const canTrial = freeTrialOn && selectedPlan !== 'weekly';
+              const canTrial = freeTrialOn && selectedPlan === 'yearly';
               openCheckout(selectedPlan, canTrial);
             }}
           >
             <Text style={styles.ctaText}>
-              {freeTrialOn && selectedPlan !== 'weekly'
+              {freeTrialOn && selectedPlan === 'yearly'
                 ? t.pro.startTrialCta
                 : t.pro.continueCta}
             </Text>
@@ -178,6 +198,23 @@ export function ProScreen() {
           <Text style={styles.terms}>{t.pro.termsNote}</Text>
         </>
       )}
+
+      {/* Clickable Apple-compliant Legal Links (Privacy Policy & Standard EULA) */}
+      <View style={styles.legalRow}>
+        <Pressable
+          onPress={() => openLegalUrl(LEGAL_URLS.privacyPolicy)}
+          hitSlop={8}
+        >
+          <Text style={styles.legalLink}>{t.pro.privacyPolicy}</Text>
+        </Pressable>
+        <Text style={styles.legalSep}>•</Text>
+        <Pressable
+          onPress={() => openLegalUrl(LEGAL_URLS.termsEula)}
+          hitSlop={8}
+        >
+          <Text style={styles.legalLink}>{t.pro.termsEula}</Text>
+        </Pressable>
+      </View>
 
       {/* Built-in Dev/Demo Toggle for Testing */}
       <View style={styles.devCard}>
@@ -356,6 +393,10 @@ const styles = StyleSheet.create({
     fontSize: 15.5,
     color: COLORS.text,
   },
+  yearlyPriceProminent: {
+    fontSize: 19,
+    color: COLORS.primaryDark,
+  },
   ctaBtn: {
     backgroundColor: COLORS.primaryDark,
     borderRadius: RADIUS.pill,
@@ -365,16 +406,17 @@ const styles = StyleSheet.create({
   },
   ctaText: {
     fontFamily: FONTS.sansBold,
-    fontSize: 15.5,
+    fontSize: 15,
     color: COLORS.white,
+    textAlign: 'center',
   },
   restoreBtn: {
     alignItems: 'center',
-    paddingVertical: 4,
+    paddingVertical: 6,
   },
   restoreText: {
-    fontFamily: FONTS.sansSemi,
-    fontSize: 13,
+    fontFamily: FONTS.sansBold,
+    fontSize: 13.5,
     color: COLORS.primary,
   },
   terms: {
@@ -384,6 +426,24 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     textAlign: 'center',
     paddingHorizontal: 8,
+  },
+  legalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
+    paddingVertical: 2,
+  },
+  legalLink: {
+    fontFamily: FONTS.sansSemi,
+    fontSize: 12,
+    color: COLORS.primaryDark,
+    textDecorationLine: 'underline',
+  },
+  legalSep: {
+    fontSize: 12,
+    color: COLORS.textMuted,
   },
   activeCard: {
     backgroundColor: COLORS.card,

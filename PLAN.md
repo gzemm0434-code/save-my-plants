@@ -22,7 +22,7 @@
 | **Bakım (`Care`)** | Günlük sulama görevlerini, geciken bitkileri ve 3 günlük kurtarma kontrollerini açar. Geciken görev varsa üzerinde mercan rengi bildirim noktası görünür. |
 | **Merkez Yüzen `+` Butonu** | Alt eylem penceresini (`Save My Plants'e Ekle`) açar; kullanıcıya **Hasta Bitki Tara** veya **100 Türden Seç** seçeneklerini sunar. |
 | **Rehber (`Guide`)** | Semptom hızlı rehberini ve aranabilir 100 tür ansiklopedisi / evcil hayvan güvenlik listesini açar. |
-| **PRO (`PRO`)** | Abonelik karşılaştırmasını, 7 günlük ücretsiz deneme anahtarını, plan seçimini, ödeme akışını ve test için `Ücretsiz / PRO` geliştirici anahtarını açar. |
+| **PRO (`PRO`)** | Abonelik karşılaştırmasını, 3 günlük ücretsiz deneme (yıllık plan) anahtarını, plan seçimini, ödeme akışını, Gizlilik Politikası/EULA bağlantılarını ve test için `Ücretsiz / PRO` geliştirici anahtarını açar. |
 
 ---
 
@@ -104,13 +104,14 @@
 
 ### Ekran 8: PRO Ödeme Duvarı & Üyelik (`ProScreen`)
 - **Özellik Karşılaştırma Tablosu:** Ücretsiz vs PRO farkları (Raf limiti, Evcil hayvan kontrolleri, Tam Raf Pet Mode, 3 Adımlı AI Kurtarma).
-- **`7 Gün Ücretsiz Dene` Anahtarı:** Açık/kapalı durumuna göre CTA ve ödeme özetini günceller.
+- **`3 Günlük Ücretsiz Deneme (Yıllık)` Anahtarı:** Açık/kapalı durumuna göre CTA (`3 Gün Ücretsiz Dene · Sonra $29.99/yıl`) ve ödeme özetini günceller.
 - **Abonelik Plan Kartları:**
-  - **Yıllık Plan (`$29.99/yr` — En İyi Değer)**
+  - **Yıllık Plan (`$29.99/yr` — En İyi Değer, en belirgin fiyat)**
   - **Aylık Plan (`$6.99/mo`)**
   - **Haftalık Paket (`$2.99/wk`)**
 - **`Ödemeye Devam Et` Butonu:** **Ödeme Alt Penceresini (`CheckoutSheet`)** açar (Apple Pay / Google Pay / Kart arayüz simülasyonu; RevenueCat yapılandırması hazırdır). Ödeme onaylanınca PRO kilidi tüm uygulamada anında açılır.
 - **`Satın Alımları Geri Yükle` Butonu:** RevenueCat adaptörü üzerinden abonelik geri yükleme akışını tetikler.
+- **Yasal Bağlantılar:** Tıklanabilir `Gizlilik Politikası` (`https://sites.google.com/view/savemyplants/home-page`) ve `Kullanım Şartları (EULA)` (`https://www.apple.com/legal/internet-services/itunes/dev/stdeula/`) bağlantıları her zaman görünürdür.
 - **Aktif Üyelik Görünümü (PRO aktifken):** Mevcut plan, deneme durumu ve yönetim/iptal simülasyon butonunu gösterir.
 - **Geliştirici / Demo Anahtarı (`Ücretsiz ↔ PRO`):** Test amaçlı PRO durumunu tek dokunuşla açıp kapatır; `Pet Checks` sayacını sıfırlama butonu da içerir.
 

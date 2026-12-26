@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppStore } from '@/store/useAppStore';
 import { getDict, interpolate } from '@/i18n';
 import { COLORS, FONTS, RADIUS } from '@/theme';
 import { purchasePlan, SUBSCRIPTION_PLANS } from '@/services/subscription';
+import { LEGAL_URLS } from '@/config/legal';
 import { OverlayContainer } from '@/components/ui/OverlayContainer';
 import { triggerLightHaptic, triggerSuccessHaptic, triggerWarningHaptic } from '@/services/haptics';
 
@@ -117,6 +118,32 @@ export function CheckoutSheet() {
           <Pressable style={styles.cancelBtn} onPress={closeCheckout}>
             <Text style={styles.cancelText}>{t.common.cancel}</Text>
           </Pressable>
+
+          <View style={styles.legalRow}>
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                Linking.openURL(LEGAL_URLS.privacyPolicy).catch(() =>
+                  showToast(t.pro.linkError, '⚠️', 'warning'),
+                );
+              }}
+              hitSlop={6}
+            >
+              <Text style={styles.legalLink}>{t.pro.privacyPolicy}</Text>
+            </Pressable>
+            <Text style={styles.legalSep}>•</Text>
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                Linking.openURL(LEGAL_URLS.termsEula).catch(() =>
+                  showToast(t.pro.linkError, '⚠️', 'warning'),
+                );
+              }}
+              hitSlop={6}
+            >
+              <Text style={styles.legalLink}>{t.pro.termsEula}</Text>
+            </Pressable>
+          </View>
         </Pressable>
       </Pressable>
     </OverlayContainer>
@@ -257,5 +284,23 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.sansSemi,
     fontSize: 13.5,
     color: COLORS.textSecondary,
+  },
+  legalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingTop: 2,
+  },
+  legalLink: {
+    fontFamily: FONTS.sansSemi,
+    fontSize: 11.5,
+    color: COLORS.primaryDark,
+    textDecorationLine: 'underline',
+  },
+  legalSep: {
+    fontSize: 11.5,
+    color: COLORS.textMuted,
   },
 });
