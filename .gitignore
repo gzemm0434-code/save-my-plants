@@ -17,6 +17,8 @@ Podfile.lock
 .env
 .env.*
 !.env.example
+asc-key.p8
+credentials.json
 *.jks
 *.p8
 *.p12

@@ -10,7 +10,9 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
 export const PRO_ENTITLEMENT_ID = 'pro';
 
 function getRevenueCatApiKey(): string | undefined {
-  if (Platform.OS === 'ios') return process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY || undefined;
+  if (Platform.OS === 'ios') {
+    return process.env.EXPO_PUBLIC_RC_IOS_KEY || process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY || undefined;
+  }
   if (Platform.OS === 'android') return process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY || undefined;
   return undefined;
 }
