@@ -2,7 +2,6 @@ import type {
   AiCareProfile,
   AiErrorCode,
   DiagnoseResponse,
-  DiagnosisResult,
   Difficulty,
   IdentifyResponse,
   IssueKey,
@@ -17,16 +16,10 @@ import type {
 import { ALL_SPECIES } from '@/data/species';
 import { makeId } from '@/utils/careMath';
 import { normalizeForSearch } from '@/utils/search';
+import { compressImageForProxy } from './imageCompress';
 
 const MIN_PLANT_CONFIDENCE = 0.45;
 const REQUEST_TIMEOUT_MS = 25000;
-
-const LANGUAGE_NAMES: Record<Language, string> = {
-  en: 'English',
-  tr: 'Turkish',
-  es: 'Spanish',
-  de: 'German',
-};
 
 const VALID_ISSUES: IssueKey[] = [
   'overwatering',
@@ -46,10 +39,10 @@ const VALID_SEVERITIES: Severity[] = ['low', 'medium', 'high'];
 const VALID_CATEGORIES: PlantCategory[] = ['plant', 'flower'];
 
 const DEFAULT_REJECTION_REASON: LocalizedText = {
-  en: 'No plant detected. Please point the camera clearly at a plant, flower, or leaf and try again.',
-  tr: 'Bitki algılanamadı. Lütfen kamerayı net bir şekilde bir bitki, çiçek veya yaprağa doğrultup tekrar deneyin.',
-  es: 'No se detectó ninguna planta. Enfoca claramente una planta, flor u hoja e inténtalo de nuevo.',
-  de: 'Keine Pflanze erkannt. Bitte richte die Kamera deutlich auf eine Pflanze, Blume oder ein Blatt und versuche es erneut.',
+  en: 'No clear plant detected. Please point the camera at a plant, flower, or leaf in good light and try again.',
+  tr: 'Net bir bitki algılanamadı. Lütfen iyi ışıkta bir bitki, çiçek veya yaprağı çekip tekrar deneyin.',
+  es: 'No se detectó una planta clara. Enfoca una planta, flor u hoja con buena luz e inténtalo de nuevo.',
+  de: 'Keine deutliche Pflanze erkannt. Bitte fotografiere eine Pflanze, Blume oder ein Blatt bei gutem Licht.',
 };
 
 interface IssueFallback {
@@ -273,6 +266,7 @@ export interface DiagnoseRequest {
   soil: SoilCondition;
   light: LightLevel;
   language: Language;
+  signal?: AbortSignal;
 }
 
 export interface IdentifyRequest {
@@ -280,23 +274,16 @@ export interface IdentifyRequest {
   photoUri?: string;
   mimeType?: string;
   language: Language;
+  signal?: AbortSignal;
 }
 
-function getGeminiConfig(): { apiKey?: string; model: string } {
-  const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY?.trim() || undefined;
-  const model = process.env.EXPO_PUBLIC_GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
-  return { apiKey, model };
-}
-
-function normalizeBase64(raw?: string, fallbackMime = 'image/jpeg'): { data: string; mimeType: string } | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const match = trimmed.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-  if (match) {
-    return { mimeType: match[1], data: match[2] };
+function getProxyUrl(): string | undefined {
+  const raw = process.env.EXPO_PUBLIC_AI_PROXY_URL?.trim();
+  if (!raw) return undefined;
+  if (!raw.startsWith('https://') && !raw.startsWith('http://')) {
+    return undefined;
   }
-  return { mimeType: fallbackMime, data: trimmed };
+  return raw.replace(/\/+$/, '');
 }
 
 function buildLocalizedText(text: string, activeLang: Language, fallback?: LocalizedText): LocalizedText {
@@ -313,29 +300,6 @@ function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
 
-function extractJsonObject(rawText: string): Record<string, unknown> | null {
-  if (!rawText || typeof rawText !== 'string') return null;
-  const stripped = rawText.replace(/```json\s*/gi, '').replace(/```/g, '').trim();
-  try {
-    const direct = JSON.parse(stripped);
-    return direct && typeof direct === 'object' && !Array.isArray(direct)
-      ? (direct as Record<string, unknown>)
-      : null;
-  } catch {
-    const firstBrace = stripped.indexOf('{');
-    const lastBrace = stripped.lastIndexOf('}');
-    if (firstBrace === -1 || lastBrace <= firstBrace) return null;
-    try {
-      const sliced = JSON.parse(stripped.slice(firstBrace, lastBrace + 1));
-      return sliced && typeof sliced === 'object' && !Array.isArray(sliced)
-        ? (sliced as Record<string, unknown>)
-        : null;
-    } catch {
-      return null;
-    }
-  }
-}
-
 function matchSpeciesInCatalog(botanicalName?: string, commonName?: string) {
   const botQ = botanicalName ? normalizeForSearch(botanicalName) : '';
   const comQ = commonName ? normalizeForSearch(commonName) : '';
@@ -346,8 +310,6 @@ function matchSpeciesInCatalog(botanicalName?: string, commonName?: string) {
       return sb === botQ || sb.startsWith(`${botQ} `) || botQ.startsWith(`${sb} `);
     });
     if (exactBot) return exactBot;
-    // AI returned a specific Latin binomial that is NOT in our 100-species catalog;
-    // do not force-match a different species via fuzzy commonName substring.
     return undefined;
   }
 
@@ -363,121 +325,29 @@ function matchSpeciesInCatalog(botanicalName?: string, commonName?: string) {
   return undefined;
 }
 
-const GUARDRAIL_SYSTEM_INSTRUCTION =
-  'You are Save My Plants Vision AI, a strict botanical expert. ' +
-  'CRITICAL GUARDRAIL: Inspect the image first. Set isPlant=true ONLY when a real living plant, houseplant, flower, leaf, stem, succulent, cactus, herb, or potted plant is clearly visible as the main subject. ' +
-  'Set isPlant=false for human faces/hands/bodies, pets, keyboards, electronics, phones, cups, mugs, furniture, tables, walls, floors, cars, packaging, drawings/screenshots, blank/dark frames, extreme blur, or any unrelated object. ' +
-  'When isPlant=false, NEVER invent or guess a species or diagnosis; provide a concise, polite rejectionReason in the requested language. ' +
-  'Always respond strictly with valid JSON matching the requested schema, with no markdown fences or extra prose.';
-
-export function buildIdentifyPrompt(language: Language): string {
-  const langName = LANGUAGE_NAMES[language];
-  return [
-    `Respond in ${langName} for all human-readable fields (commonName, toxicityNote, careTip, rejectionReason).`,
-    'Inspect the photo carefully:',
-    '- If it does NOT clearly show a real plant, leaf, flower, or potted plant, return {"isPlant": false, "confidence": <0-1>, "rejectionReason": "<short polite message in ' + langName + '>"}.',
-    '- If it IS a real plant, return JSON with:',
-    '  isPlant (true), confidence (0..1), rejectionReason (""),',
-    `  commonName (natural name in ${langName}), botanicalName (Latin binomial),`,
-    '  category ("plant" or "flower"), wateringDays (integer 1..60),',
-    '  idealLight ("low" | "bright_indirect" | "direct_sun"),',
-    '  idealSoil ("dry" | "slightly_moist" | "wet"),',
-    '  difficulty ("easy" | "moderate" | "expert"),',
-    '  humidity ("low" | "medium" | "high"),',
-    '  petSafeCats (boolean), petSafeDogs (boolean),',
-    `  toxicityNote (1 concise sentence in ${langName} explaining cat/dog safety),`,
-    `  careTip (1-2 concise practical care sentences in ${langName}).`,
-  ].join('\n');
+function isUnclearPayload(parsed: Record<string, unknown>, confidence: number): boolean {
+  if (parsed.status === 'UNCLEAR') return true;
+  if (parsed.isPlant === false) return true;
+  if (confidence < MIN_PLANT_CONFIDENCE) return true;
+  return false;
 }
 
-export function buildDiagnosePrompt(
-  soil: SoilCondition,
-  light: LightLevel,
-  language: Language,
-): string {
-  const langName = LANGUAGE_NAMES[language];
-  return [
-    `Respond in ${langName} for all human-readable fields (identifiedName, issueTitle, summary, toxicityNote, rescueSteps titles & details, rejectionReason).`,
-    `User verification context: current soil is "${soil}", current light exposure is "${light}".`,
-    'Inspect the photo carefully:',
-    '- If it does NOT clearly show a real plant, leaf, flower, or potted plant, return {"isPlant": false, "confidence": <0-1>, "rejectionReason": "<short polite message in ' + langName + '>"}.',
-    '- If it IS a real plant, diagnose any visible disease, stress, pests, or care issue combining image + soil/light context. Return JSON with:',
-    '  isPlant (true), confidence (0..1), rejectionReason (""),',
-    `  identifiedName (common name in ${langName}), botanicalName (Latin binomial),`,
-    '  issueKey (one of: "overwatering", "underwatering", "sunburn", "fungal_spot", "spider_mites", "low_light_stress", "nutrient_deficiency"),',
-    `  issueTitle (clear short diagnosis title in ${langName}),`,
-    '  urgency ("low" | "medium" | "high"),',
-    `  summary (1-2 concise sentences in ${langName} explaining the likely cause),`,
-    '  petSafeCats (boolean), petSafeDogs (boolean),',
-    `  toxicityNote (1 concise sentence in ${langName}),`,
-    `  rescueSteps (array of EXACTLY 3 objects, each with "title" and "detail" in ${langName}, tailored to this plant and issue).`,
-  ].join('\n');
-}
-
-const IDENTIFY_RESPONSE_SCHEMA = {
-  type: 'OBJECT',
-  required: ['isPlant', 'confidence'],
-  properties: {
-    isPlant: { type: 'BOOLEAN' },
-    confidence: { type: 'NUMBER' },
-    rejectionReason: { type: 'STRING' },
-    commonName: { type: 'STRING' },
-    botanicalName: { type: 'STRING' },
-    category: { type: 'STRING', enum: VALID_CATEGORIES },
-    wateringDays: { type: 'INTEGER' },
-    idealLight: { type: 'STRING', enum: VALID_LIGHTS },
-    idealSoil: { type: 'STRING', enum: VALID_SOILS },
-    difficulty: { type: 'STRING', enum: VALID_DIFFICULTIES },
-    humidity: { type: 'STRING', enum: VALID_HUMIDITIES },
-    petSafeCats: { type: 'BOOLEAN' },
-    petSafeDogs: { type: 'BOOLEAN' },
-    toxicityNote: { type: 'STRING' },
-    careTip: { type: 'STRING' },
-  },
-};
-
-const DIAGNOSE_RESPONSE_SCHEMA = {
-  type: 'OBJECT',
-  required: ['isPlant', 'confidence'],
-  properties: {
-    isPlant: { type: 'BOOLEAN' },
-    confidence: { type: 'NUMBER' },
-    rejectionReason: { type: 'STRING' },
-    identifiedName: { type: 'STRING' },
-    botanicalName: { type: 'STRING' },
-    issueKey: { type: 'STRING', enum: VALID_ISSUES },
-    issueTitle: { type: 'STRING' },
-    urgency: { type: 'STRING', enum: VALID_SEVERITIES },
-    summary: { type: 'STRING' },
-    petSafeCats: { type: 'BOOLEAN' },
-    petSafeDogs: { type: 'BOOLEAN' },
-    toxicityNote: { type: 'STRING' },
-    rescueSteps: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        required: ['title', 'detail'],
-        properties: {
-          title: { type: 'STRING' },
-          detail: { type: 'STRING' },
-        },
-      },
-    },
-  },
-};
-
-export function parseIdentifyResponseText(rawText: string, language: Language): IdentifyResponse {
-  const parsed = extractJsonObject(rawText);
-  if (!parsed || typeof parsed.isPlant !== 'boolean') {
+export function parseIdentifyPayload(payload: unknown, language: Language): IdentifyResponse {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { status: 'error', errorCode: 'invalid_response' };
+  }
+  const parsed = payload as Record<string, unknown>;
+  if (parsed.status !== 'UNCLEAR' && typeof parsed.isPlant !== 'boolean') {
     return { status: 'error', errorCode: 'invalid_response' };
   }
 
-  const rawConf = typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
-    ? parsed.confidence
-    : 0.7;
+  const rawConf =
+    typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
+      ? parsed.confidence
+      : 0.7;
   const confidence = clamp(rawConf, 0, 1);
 
-  if (!parsed.isPlant || confidence < MIN_PLANT_CONFIDENCE) {
+  if (isUnclearPayload(parsed, confidence)) {
     const reason =
       typeof parsed.rejectionReason === 'string' && parsed.rejectionReason.trim().length > 0
         ? parsed.rejectionReason.trim()
@@ -495,9 +365,10 @@ export function parseIdentifyResponseText(rawText: string, language: Language): 
     typeof parsed.category === 'string' && VALID_CATEGORIES.includes(parsed.category as PlantCategory)
       ? (parsed.category as PlantCategory)
       : 'plant';
-  const wateringDaysRaw = typeof parsed.wateringDays === 'number' && Number.isFinite(parsed.wateringDays)
-    ? Math.round(parsed.wateringDays)
-    : 7;
+  const wateringDaysRaw =
+    typeof parsed.wateringDays === 'number' && Number.isFinite(parsed.wateringDays)
+      ? Math.round(parsed.wateringDays)
+      : 7;
   const wateringDays = clamp(wateringDaysRaw, 1, 60);
   const idealLight: LightLevel =
     typeof parsed.idealLight === 'string' && VALID_LIGHTS.includes(parsed.idealLight as LightLevel)
@@ -515,8 +386,9 @@ export function parseIdentifyResponseText(rawText: string, language: Language): 
     typeof parsed.humidity === 'string' && VALID_HUMIDITIES.includes(parsed.humidity as 'low' | 'medium' | 'high')
       ? (parsed.humidity as 'low' | 'medium' | 'high')
       : 'medium';
-  const petSafeCats = typeof parsed.petSafeCats === 'boolean' ? parsed.petSafeCats : true;
-  const petSafeDogs = typeof parsed.petSafeDogs === 'boolean' ? parsed.petSafeDogs : true;
+  const petSafeFallback = typeof parsed.petSafe === 'boolean' ? parsed.petSafe : true;
+  const petSafeCats = typeof parsed.petSafeCats === 'boolean' ? parsed.petSafeCats : petSafeFallback;
+  const petSafeDogs = typeof parsed.petSafeDogs === 'boolean' ? parsed.petSafeDogs : petSafeFallback;
   const toxicityNoteText = typeof parsed.toxicityNote === 'string' ? parsed.toxicityNote.trim() : '';
   const careTipText = typeof parsed.careTip === 'string' ? parsed.careTip.trim() : '';
 
@@ -556,28 +428,38 @@ export function parseIdentifyResponseText(rawText: string, language: Language): 
       speciesName: matched ? matched.commonName[language] : commonName || botanicalName,
       botanicalName: matched?.botanicalName ?? (botanicalName || undefined),
       category: matched?.category ?? category,
-      source: 'gemini',
+      source: 'proxy',
       confidence,
       careProfile,
     },
   };
 }
 
-export function parseDiagnoseResponseText(
-  rawText: string,
-  req: { soil: SoilCondition; light: LightLevel; language: Language; photoUri?: string; preferredSpeciesId?: string },
+export function parseDiagnosePayload(
+  payload: unknown,
+  req: {
+    soil: SoilCondition;
+    light: LightLevel;
+    language: Language;
+    photoUri?: string;
+    preferredSpeciesId?: string;
+  },
 ): DiagnoseResponse {
-  const parsed = extractJsonObject(rawText);
-  if (!parsed || typeof parsed.isPlant !== 'boolean') {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { status: 'error', errorCode: 'invalid_response' };
+  }
+  const parsed = payload as Record<string, unknown>;
+  if (parsed.status !== 'UNCLEAR' && typeof parsed.isPlant !== 'boolean') {
     return { status: 'error', errorCode: 'invalid_response' };
   }
 
-  const rawConf = typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
-    ? parsed.confidence
-    : 0.7;
+  const rawConf =
+    typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
+      ? parsed.confidence
+      : 0.7;
   const confidence = clamp(rawConf, 0, 1);
 
-  if (!parsed.isPlant || confidence < MIN_PLANT_CONFIDENCE) {
+  if (isUnclearPayload(parsed, confidence)) {
     const reason =
       typeof parsed.rejectionReason === 'string' && parsed.rejectionReason.trim().length > 0
         ? parsed.rejectionReason.trim()
@@ -637,14 +519,16 @@ export function parseDiagnoseResponseText(
     };
   });
 
+  const petSafeFallback = typeof parsed.petSafe === 'boolean' ? parsed.petSafe : undefined;
   const petSafeCats =
     typeof parsed.petSafeCats === 'boolean'
       ? parsed.petSafeCats
-      : (matched?.petSafeCats ?? true);
+      : (petSafeFallback ?? matched?.petSafeCats ?? true);
   const petSafeDogs =
     typeof parsed.petSafeDogs === 'boolean'
       ? parsed.petSafeDogs
-      : (matched?.petSafeDogs ?? true);
+      : (petSafeFallback ?? matched?.petSafeDogs ?? true);
+  const petSafe = petSafeFallback ?? (petSafeCats && petSafeDogs);
   const toxStr =
     typeof parsed.toxicityNote === 'string' && parsed.toxicityNote.trim().length > 0
       ? parsed.toxicityNote.trim()
@@ -654,11 +538,11 @@ export function parseDiagnoseResponseText(
     status: 'ok',
     result: {
       id: makeId('diag'),
-      source: 'gemini',
+      source: 'proxy',
       photoUri: req.photoUri,
       identifiedSpeciesId: matched?.id,
       identifiedName: identifiedName || matched?.commonName[req.language] || botanicalName || 'Houseplant',
-      botanicalName: botanicalName || matched?.botanicalName,
+      botanicalName: matched?.botanicalName ?? botanicalName,
       confidence,
       issueKey,
       issueTitle: buildLocalizedText(issueTitleStr, req.language, fallback.issueTitle),
@@ -666,6 +550,7 @@ export function parseDiagnoseResponseText(
       summary: buildLocalizedText(summaryStr, req.language, fallback.summary),
       soilInput: req.soil,
       lightInput: req.light,
+      petSafe,
       petSafeCats,
       petSafeDogs,
       toxicityNote: toxStr ? buildLocalizedText(toxStr, req.language, matched?.toxicityNote) : undefined,
@@ -675,107 +560,132 @@ export function parseDiagnoseResponseText(
   };
 }
 
-async function callGeminiVision(
-  prompt: string,
-  base64Input: { data: string; mimeType: string },
-  responseSchema: Record<string, unknown>,
-): Promise<{ ok: true; text: string } | { ok: false; errorCode: AiErrorCode; message?: string }> {
-  const { apiKey, model } = getGeminiConfig();
-  if (!apiKey) {
-    return { ok: false, errorCode: 'missing_key' };
+function mapHttpStatusToErrorCode(status: number): AiErrorCode {
+  if (status === 429) return 'rate_limited';
+  if (status === 413) return 'payload_too_large';
+  if (status === 401 || status === 403) return 'unauthorized';
+  if (status >= 500) return 'server_error';
+  return 'http';
+}
+
+async function postToAiProxy(
+  body: Record<string, unknown>,
+  externalSignal?: AbortSignal,
+): Promise<{ ok: true; data: unknown } | { ok: false; errorCode: AiErrorCode; message?: string }> {
+  const proxyUrl = getProxyUrl();
+  if (!proxyUrl) {
+    return { ok: false, errorCode: 'missing_proxy_url' };
+  }
+  if (externalSignal?.aborted) {
+    return { ok: false, errorCode: 'cancelled' };
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let timedOut = false;
+
+  const onExternalAbort = () => {
+    controller.abort();
+  };
+  externalSignal?.addEventListener('abort', onExternalAbort);
+
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const response = await fetch(endpoint, {
+    const response = await fetch(proxyUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
       signal: controller.signal,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: GUARDRAIL_SYSTEM_INSTRUCTION }],
-        },
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  mimeType: base64Input.mimeType,
-                  data: base64Input.data,
-                },
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema,
-          temperature: 0.2,
-        },
-      }),
+      body: JSON.stringify(body),
     });
 
-    if (!response.ok) {
-      return { ok: false, errorCode: 'http', message: `HTTP ${response.status}` };
+    let parsedJson: unknown = null;
+    try {
+      parsedJson = await response.json();
+    } catch (_err) {
+      parsedJson = null;
     }
 
-    const json = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-    if (!rawText.trim()) {
+    if (!response.ok) {
+      return {
+        ok: false,
+        errorCode: mapHttpStatusToErrorCode(response.status),
+        message: `HTTP ${response.status}`,
+      };
+    }
+
+    if (!parsedJson || typeof parsedJson !== 'object') {
       return { ok: false, errorCode: 'invalid_response' };
     }
-    return { ok: true, text: rawText };
+
+    return { ok: true, data: parsedJson };
   } catch (err: unknown) {
-    if (err instanceof Error && err.name === 'AbortError') {
+    if (externalSignal?.aborted) {
+      return { ok: false, errorCode: 'cancelled' };
+    }
+    if (timedOut || (err instanceof Error && err.name === 'AbortError')) {
       return { ok: false, errorCode: 'timeout' };
     }
     return { ok: false, errorCode: 'network' };
   } finally {
     clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
 export async function identifyPlantSpecies(req: IdentifyRequest): Promise<IdentifyResponse> {
-  const { apiKey } = getGeminiConfig();
-  if (!apiKey) {
-    return { status: 'error', errorCode: 'missing_key' };
+  if (!getProxyUrl()) {
+    return { status: 'error', errorCode: 'missing_proxy_url' };
   }
-  const normalized = normalizeBase64(req.photoBase64, req.mimeType);
-  if (!normalized) {
+  const compressed = await compressImageForProxy(req.photoUri, req.photoBase64, req.mimeType);
+  if (!compressed) {
     return { status: 'error', errorCode: 'missing_image' };
   }
 
-  const prompt = buildIdentifyPrompt(req.language);
-  const res = await callGeminiVision(prompt, normalized, IDENTIFY_RESPONSE_SCHEMA);
+  const res = await postToAiProxy(
+    {
+      mode: 'identify',
+      language: req.language,
+      imageBase64: compressed.data,
+      mimeType: compressed.mimeType,
+    },
+    req.signal,
+  );
   if (!res.ok) {
     return { status: 'error', errorCode: res.errorCode, message: res.message };
   }
-  return parseIdentifyResponseText(res.text, req.language);
+  return parseIdentifyPayload(res.data, req.language);
 }
 
 export async function diagnosePlantLeaf(req: DiagnoseRequest): Promise<DiagnoseResponse> {
-  const { apiKey } = getGeminiConfig();
-  if (!apiKey) {
-    return { status: 'error', errorCode: 'missing_key' };
+  if (!getProxyUrl()) {
+    return { status: 'error', errorCode: 'missing_proxy_url' };
   }
-  const normalized = normalizeBase64(req.photoBase64, req.mimeType);
-  if (!normalized) {
+  const compressed = await compressImageForProxy(req.photoUri, req.photoBase64, req.mimeType);
+  if (!compressed) {
     return { status: 'error', errorCode: 'missing_image' };
   }
 
-  const prompt = buildDiagnosePrompt(req.soil, req.light, req.language);
-  const res = await callGeminiVision(prompt, normalized, DIAGNOSE_RESPONSE_SCHEMA);
+  const res = await postToAiProxy(
+    {
+      mode: 'diagnose',
+      language: req.language,
+      soil: req.soil,
+      light: req.light,
+      imageBase64: compressed.data,
+      mimeType: compressed.mimeType,
+    },
+    req.signal,
+  );
   if (!res.ok) {
     return { status: 'error', errorCode: res.errorCode, message: res.message };
   }
-  return parseDiagnoseResponseText(res.text, {
+  return parseDiagnosePayload(res.data, {
     soil: req.soil,
     light: req.light,
     language: req.language,

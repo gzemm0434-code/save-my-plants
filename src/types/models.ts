@@ -105,7 +105,7 @@ export interface RescueStep {
 
 export interface DiagnosisResult {
   id: string;
-  source: 'gemini' | 'mock';
+  source: 'proxy' | 'gemini' | 'mock';
   photoUri?: string;
   identifiedSpeciesId?: string;
   identifiedName: string;
@@ -117,6 +117,7 @@ export interface DiagnosisResult {
   summary: LocalizedText;
   soilInput: SoilCondition;
   lightInput: LightLevel;
+  petSafe?: boolean;
   petSafeCats?: boolean;
   petSafeDogs?: boolean;
   toxicityNote?: LocalizedText;
@@ -181,10 +182,15 @@ export interface SymptomGuideItem {
 export type ScanMode = 'diagnose' | 'identify';
 
 export type AiErrorCode =
-  | 'missing_key'
+  | 'missing_proxy_url'
   | 'missing_image'
+  | 'cancelled'
   | 'network'
   | 'timeout'
+  | 'rate_limited'
+  | 'payload_too_large'
+  | 'unauthorized'
+  | 'server_error'
   | 'http'
   | 'invalid_response';
 
@@ -193,7 +199,7 @@ export interface IdentifyResult {
   speciesName: string;
   botanicalName?: string;
   category?: PlantCategory;
-  source: 'gemini';
+  source: 'proxy';
   confidence: number;
   careProfile?: AiCareProfile;
 }

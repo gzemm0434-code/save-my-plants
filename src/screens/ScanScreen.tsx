@@ -99,19 +99,35 @@ export function ScanScreen() {
   const [setupLight, setSetupLight] = useState<LightLevel>('bright_indirect');
 
   const beamAnim = useRef(new Animated.Value(0)).current;
+  const requestAbortRef = useRef<AbortController | null>(null);
   const t = getDict(language);
+
+  const cancelInFlightRequest = useCallback(() => {
+    if (requestAbortRef.current) {
+      requestAbortRef.current.abort();
+      requestAbortRef.current = null;
+    }
+  }, []);
 
   const getErrorMessage = useCallback(
     (code: AiErrorCode): string => {
       switch (code) {
-        case 'missing_key':
-          return t.scan.errorMissingKey;
+        case 'missing_proxy_url':
+          return t.scan.errorMissingProxy;
         case 'missing_image':
           return t.scan.errorMissingImage;
         case 'network':
           return t.scan.errorNetwork;
         case 'timeout':
           return t.scan.errorTimeout;
+        case 'rate_limited':
+          return t.scan.errorRateLimited;
+        case 'payload_too_large':
+          return t.scan.errorTooLarge;
+        case 'unauthorized':
+          return t.scan.errorUnauthorized;
+        case 'server_error':
+          return t.scan.errorServer;
         case 'http':
           return t.scan.errorHttp;
         default:
@@ -122,6 +138,7 @@ export function ScanScreen() {
   );
 
   const resetAll = useCallback(() => {
+    cancelInFlightRequest();
     setStep('camera');
     setPhotoUri(undefined);
     setPhotoBase64(undefined);
@@ -141,7 +158,7 @@ export function ScanScreen() {
     setPotColor('#C86D51');
     setSetupSoil('slightly_moist');
     setSetupLight('bright_indirect');
-  }, []);
+  }, [cancelInFlightRequest]);
 
   const handleClose = useCallback(() => {
     autoPromptedRef.current = false;
@@ -151,6 +168,10 @@ export function ScanScreen() {
 
   const runIdentifyForPhoto = useCallback(
     async (uri?: string, base64?: string) => {
+      cancelInFlightRequest();
+      const controller = new AbortController();
+      requestAbortRef.current = controller;
+
       setFeedback(null);
       setStep('loading_identify');
       const activeLang = useAppStore.getState().language;
@@ -158,7 +179,16 @@ export function ScanScreen() {
         photoUri: uri,
         photoBase64: base64,
         language: activeLang,
+        signal: controller.signal,
       });
+
+      if (requestAbortRef.current === controller) {
+        requestAbortRef.current = null;
+      }
+
+      if (res.status === 'error' && res.errorCode === 'cancelled') {
+        return;
+      }
 
       if (res.status === 'rejected') {
         // Strict guardrail: do NOT deduct scan/pet quota or hallucinate a plant
@@ -179,7 +209,10 @@ export function ScanScreen() {
           kind: 'error',
           title: t.scan.errorTitle,
           message: getErrorMessage(res.errorCode),
-          canRetry: res.errorCode !== 'missing_key' && res.errorCode !== 'missing_image',
+          canRetry:
+            res.errorCode !== 'missing_proxy_url' &&
+            res.errorCode !== 'missing_image' &&
+            res.errorCode !== 'payload_too_large',
           errorCode: res.errorCode,
         });
         setStep('camera');
@@ -201,7 +234,14 @@ export function ScanScreen() {
       setStep('result');
       triggerSuccessHaptic();
     },
-    [getErrorMessage, incrementAiScans, t.scan.errorTitle, t.scan.notPlantFallback, t.scan.notPlantTitle],
+    [
+      cancelInFlightRequest,
+      getErrorMessage,
+      incrementAiScans,
+      t.scan.errorTitle,
+      t.scan.notPlantFallback,
+      t.scan.notPlantTitle,
+    ],
   );
 
   const handlePhotoCaptured = useCallback(
@@ -224,6 +264,7 @@ export function ScanScreen() {
   useEffect(() => {
     if (!open) {
       autoPromptedRef.current = false;
+      cancelInFlightRequest();
       return;
     }
     if (
@@ -236,14 +277,20 @@ export function ScanScreen() {
       autoPromptedRef.current = true;
       void requestPermission();
     }
-  }, [open, permission, requestPermission]);
+  }, [open, permission, requestPermission, cancelInFlightRequest]);
+
+  useEffect(() => {
+    return () => {
+      cancelInFlightRequest();
+    };
+  }, [cancelInFlightRequest]);
 
   const handleRequestPermission = useCallback(async () => {
     triggerLightHaptic();
     if (permission && !permission.canAskAgain) {
       try {
         await Linking.openSettings();
-      } catch {
+      } catch (_err) {
         showToast(t.scan.cameraDenied, '📸', 'warning');
       }
       return;
@@ -268,15 +315,15 @@ export function ScanScreen() {
     setCapturing(true);
     try {
       const pic = await cameraRef.current.takePictureAsync({
-        quality: 0.65,
-        base64: true,
+        quality: 0.75,
+        base64: Platform.OS === 'web',
       });
       if (pic?.uri) {
         handlePhotoCaptured(pic.uri, pic.base64);
       } else {
         showToast(t.scan.captureFailed, '📸', 'warning');
       }
-    } catch {
+    } catch (_err) {
       triggerWarningHaptic();
       showToast(t.scan.captureFailed, '📸', 'warning');
     } finally {
@@ -301,8 +348,8 @@ export function ScanScreen() {
     }
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      quality: 0.65,
-      base64: true,
+      quality: 0.75,
+      base64: Platform.OS === 'web',
     });
     if (!res.canceled && res.assets[0]?.uri) {
       handlePhotoCaptured(res.assets[0].uri, res.assets[0].base64);
@@ -324,6 +371,10 @@ export function ScanScreen() {
 
   const runDiagnosis = async () => {
     if (!soil || !light || analyzing) return;
+    cancelInFlightRequest();
+    const controller = new AbortController();
+    requestAbortRef.current = controller;
+
     triggerLightHaptic();
     setAnalyzing(true);
     setFeedback(null);
@@ -336,7 +387,16 @@ export function ScanScreen() {
         soil,
         light,
         language: activeLang,
+        signal: controller.signal,
       });
+
+      if (requestAbortRef.current === controller) {
+        requestAbortRef.current = null;
+      }
+
+      if (res.status === 'error' && res.errorCode === 'cancelled') {
+        return;
+      }
 
       if (res.status === 'rejected') {
         // Strict guardrail: return to viewfinder box with clear message, no quota deducted
@@ -357,7 +417,10 @@ export function ScanScreen() {
           kind: 'error',
           title: t.scan.errorTitle,
           message: getErrorMessage(res.errorCode),
-          canRetry: res.errorCode !== 'missing_key' && res.errorCode !== 'missing_image',
+          canRetry:
+            res.errorCode !== 'missing_proxy_url' &&
+            res.errorCode !== 'missing_image' &&
+            res.errorCode !== 'payload_too_large',
           errorCode: res.errorCode,
         });
         return;
@@ -636,7 +699,7 @@ export function ScanScreen() {
                         <Text style={styles.feedbackSecondaryText}>{t.scan.gallery}</Text>
                       </Pressable>
 
-                      {feedback.kind === 'error' && feedback.errorCode === 'missing_key' && isIdentify && (
+                      {feedback.kind === 'error' && feedback.errorCode === 'missing_proxy_url' && isIdentify && (
                         <Pressable
                           style={styles.feedbackLinkBtn}
                           onPress={handleOpenCatalogFromError}
