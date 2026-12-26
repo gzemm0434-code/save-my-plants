@@ -120,7 +120,9 @@ export function CatalogScreen() {
           <Pressable style={styles.closeBtn} onPress={closeCatalogModal}>
             <Ionicons name="close" size={20} color={COLORS.text} />
           </Pressable>
-          <Text style={styles.title}>{t.catalog.title}</Text>
+          <Text style={[styles.title, { flexShrink: 1, textAlign: 'center' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
+            {t.catalog.title}
+          </Text>
           <View style={{ width: 38 }} />
         </View>
 
@@ -160,7 +162,9 @@ export function CatalogScreen() {
                   setCategory(key);
                 }}
               >
-                <Text style={[styles.filterText, active && styles.filterTextActive]}>{label}</Text>
+                <Text style={[styles.filterText, active && styles.filterTextActive]} numberOfLines={1}>
+                  {label}
+                </Text>
               </Pressable>
             );
           })}

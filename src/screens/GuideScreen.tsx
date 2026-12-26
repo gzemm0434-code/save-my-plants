@@ -21,7 +21,7 @@ import { PlantIllustration } from '@/components/illustrations/PlantIllustration'
 import type { Language, PlantCategory, Species } from '@/types/models';
 import { triggerLightHaptic, triggerWarningHaptic } from '@/services/haptics';
 
-const ROW_HEIGHT = 70;
+const ROW_HEIGHT = 76;
 const SEPARATOR_HEIGHT = 9;
 const ITEM_TOTAL_HEIGHT = ROW_HEIGHT + SEPARATOR_HEIGHT;
 
@@ -93,6 +93,9 @@ const SpeciesGuideRow = memo(function SpeciesGuideRow({
             styles.petBadgeText,
             unlocked && { color: isSafe ? COLORS.primaryDark : COLORS.danger },
           ]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
         >
           🐾 {unlocked ? (isSafe ? safeLabel : toxicLabel) : petChecksUsed === 0 ? oneFreeLabel : proLabel}
         </Text>

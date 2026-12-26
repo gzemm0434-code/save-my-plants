@@ -197,7 +197,12 @@ export function ProScreen() {
                     </Text>
                   </View>
 
-                  <Text style={[styles.planPrice, isYearly && styles.yearlyPriceProminent]}>
+                  <Text
+                    style={[styles.planPrice, isYearly && styles.yearlyPriceProminent]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                  >
                     {plan.priceLabel}
                   </Text>
                 </Pressable>
@@ -213,7 +218,9 @@ export function ProScreen() {
             {purchasing ? (
               <ActivityIndicator color={COLORS.white} />
             ) : (
-              <Text style={styles.ctaText}>{planMeta(selectedPlan).cta}</Text>
+              <Text style={styles.ctaText} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.82}>
+                {planMeta(selectedPlan).cta}
+              </Text>
             )}
           </Pressable>
 
@@ -314,6 +321,7 @@ const styles = StyleSheet.create({
   },
   planLeft: {
     flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   radioRow: {
@@ -329,6 +337,7 @@ const styles = StyleSheet.create({
     borderColor: '#C5C0B4',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   radioOuterActive: {
     borderColor: COLORS.primaryDark,
@@ -343,6 +352,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.sansBold,
     fontSize: 15.5,
     color: COLORS.text,
+    flexShrink: 1,
   },
   yearlyTitle: {
     fontSize: 16.5,

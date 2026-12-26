@@ -4,10 +4,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FREE_SHELF_LIMIT, useAppStore } from '@/store/useAppStore';
-import { getSpeciesById } from '@/data/species';
 import { getDict, interpolate } from '@/i18n';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '@/theme';
 import { getWateringStatus } from '@/utils/careMath';
+import { resolvePlantProfile } from '@/utils/plantProfile';
 import { PlantIllustration } from '@/components/illustrations/PlantIllustration';
 import type { ShelfPlant } from '@/types/models';
 import { triggerLightHaptic } from '@/services/haptics';
@@ -64,7 +64,9 @@ export function ShelfScreen() {
       >
         <View style={styles.heroLeft}>
           <View style={styles.heroPill}>
-            <Text style={styles.heroPillText}>🩺 {t.shelf.heroPill}</Text>
+            <Text style={styles.heroPillText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+              🩺 {t.shelf.heroPill}
+            </Text>
           </View>
           <Text style={styles.heroTitle}>{t.shelf.heroTitle}</Text>
           <Pressable
@@ -74,11 +76,13 @@ export function ShelfScreen() {
               openScanModal('diagnose');
             }}
           >
-            <Text style={styles.heroBtnText}>📸 {t.shelf.heroCta}</Text>
+            <Text style={styles.heroBtnText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
+              📸 {t.shelf.heroCta}
+            </Text>
           </Pressable>
         </View>
         <View style={styles.heroArt}>
-          <PlantIllustration archetype="monstera" potColor="#C86D51" size={96} isYellowing />
+          <PlantIllustration archetype="monstera" potColor="#C86D51" size={92} isYellowing />
         </View>
       </LinearGradient>
 
@@ -92,16 +96,18 @@ export function ShelfScreen() {
       {/* Cozy Multi-Tier Wooden Shelf Card */}
       <View style={styles.shelfContainer}>
         <View style={styles.shelfHeader}>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <View style={styles.titleRow}>
-              <Text style={styles.shelfTitle}>{t.shelf.title}</Text>
+              <Text style={styles.shelfTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+                {t.shelf.title}
+              </Text>
               <Pressable
                 style={[styles.quotaPill, isPro && styles.quotaPillPro]}
                 onPress={() => {
                   if (!isPro) setPaywallGate('shelf_limit');
                 }}
               >
-                <Text style={[styles.quotaText, isPro && styles.quotaTextPro]}>
+                <Text style={[styles.quotaText, isPro && styles.quotaTextPro]} numberOfLines={1}>
                   {isPro
                     ? t.shelf.proQuota
                     : interpolate(t.shelf.freeQuota, { used: plants.length, max: FREE_SHELF_LIMIT })}
@@ -112,7 +118,9 @@ export function ShelfScreen() {
           </View>
 
           <Pressable style={styles.addPill} onPress={handleAddPress}>
-            <Text style={styles.addPillText}>{t.shelf.addBtn}</Text>
+            <Text style={styles.addPillText} numberOfLines={1}>
+              {t.shelf.addBtn}
+            </Text>
           </Pressable>
         </View>
 
@@ -149,7 +157,9 @@ export function ShelfScreen() {
                 }}
               >
                 <Ionicons name="leaf" size={16} color={COLORS.white} />
-                <Text style={styles.emptyBtnText}>{t.shelf.emptyCta}</Text>
+                <Text style={styles.emptyBtnText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
+                  {t.shelf.emptyCta}
+                </Text>
               </Pressable>
 
               <Pressable
@@ -160,7 +170,9 @@ export function ShelfScreen() {
                 }}
               >
                 <Ionicons name="camera-outline" size={16} color={COLORS.primaryDark} />
-                <Text style={styles.emptySecondaryText}>{t.shelf.emptyScanCta}</Text>
+                <Text style={styles.emptySecondaryText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
+                  {t.shelf.emptyScanCta}
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -170,9 +182,9 @@ export function ShelfScreen() {
               <View key={`tier-${tierIndex}`} style={styles.tierBlock}>
                 <View style={styles.plantsRow}>
                   {tierPlants.map((plant) => {
-                    const species = getSpeciesById(plant.speciesId);
+                    const profile = resolvePlantProfile(plant);
                     const status = getWateringStatus(plant);
-                    const isToxic = species ? !(species.petSafeCats && species.petSafeDogs) : false;
+                    const isToxic = !(profile.petSafeCats && profile.petSafeDogs);
                     return (
                       <Pressable
                         key={plant.id}
@@ -184,9 +196,9 @@ export function ShelfScreen() {
                       >
                         <View style={styles.artWrap}>
                           <PlantIllustration
-                            archetype={species?.visualArchetype ?? 'upright_leaf'}
+                            archetype={profile.visualArchetype}
                             potColor={plant.potColor}
-                            bloomColor={species?.bloomColor}
+                            bloomColor={profile.bloomColor}
                             size={82}
                             isYellowing={status.isOverdue}
                             isDrooping={status.isOverdue}
@@ -198,7 +210,7 @@ export function ShelfScreen() {
                                 { backgroundColor: isToxic ? COLORS.danger : COLORS.primary },
                               ]}
                             >
-                              <Text style={styles.petOverlayText}>
+                              <Text style={styles.petOverlayText} numberOfLines={1}>
                                 {isToxic ? `⚠ ${t.shelf.toxicBadge}` : `✓ ${t.shelf.safeBadge}`}
                               </Text>
                             </View>

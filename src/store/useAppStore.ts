@@ -153,7 +153,7 @@ export const useAppStore = create<AppState>()(
             { id: makeId('log'), wateredAt: payload.lastWateredAt, soilAtTime: payload.currentSoil },
           ],
         };
-        set({ plants: [...state.plants, newPlant] });
+        set({ plants: [...state.plants, newPlant], hasCompletedOnboarding: true });
         return { ok: true, plantId: id };
       },
 

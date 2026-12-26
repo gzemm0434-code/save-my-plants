@@ -11,11 +11,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppStore } from '@/store/useAppStore';
-import { getSpeciesById } from '@/data/species';
 import { getDict, interpolate } from '@/i18n';
 import { COLORS, FONTS, POT_COLORS, RADIUS } from '@/theme';
 import type { PotColorHex } from '@/types/models';
 import { formatShortDate, getWateringStatus } from '@/utils/careMath';
+import { resolvePlantProfile } from '@/utils/plantProfile';
 import { PlantIllustration } from '@/components/illustrations/PlantIllustration';
 import { OverlayContainer } from '@/components/ui/OverlayContainer';
 import { triggerLightHaptic, triggerSuccessHaptic, triggerWarningHaptic } from '@/services/haptics';
@@ -43,10 +43,11 @@ export function PlantDetailSheet() {
   const plant = plants.find((p) => p.id === selectedPlantId);
   if (!plant) return null;
 
-  const species = getSpeciesById(plant.speciesId);
+  const profile = resolvePlantProfile(plant);
+  const species = profile.species;
   const status = getWateringStatus(plant);
-  const petUnlocked = isPro || revealedPetSpeciesIds.includes(plant.speciesId);
-  const petSafe = species ? species.petSafeCats && species.petSafeDogs : true;
+  const petUnlocked = isPro || revealedPetSpeciesIds.includes(profile.petCheckKey);
+  const petSafe = profile.petSafeCats && profile.petSafeDogs;
   const speciesTitle = plant.customSpeciesName || (species ? species.commonName[language] : plant.nickname);
 
   const handleWaterToday = () => {
@@ -81,7 +82,7 @@ export function PlantDetailSheet() {
 
   const handleRevealPet = () => {
     triggerLightHaptic();
-    const ok = revealPetSafety(plant.speciesId);
+    const ok = revealPetSafety(profile.petCheckKey);
     if (!ok) triggerWarningHaptic();
   };
 
@@ -95,9 +96,9 @@ export function PlantDetailSheet() {
           <View style={styles.topRow}>
             <View style={styles.heroArt}>
               <PlantIllustration
-                archetype={species?.visualArchetype ?? 'upright_leaf'}
+                archetype={profile.visualArchetype}
                 potColor={plant.potColor}
-                bloomColor={species?.bloomColor}
+                bloomColor={profile.bloomColor}
                 size={84}
                 isYellowing={status.isOverdue}
                 isDrooping={status.isOverdue}
@@ -106,10 +107,14 @@ export function PlantDetailSheet() {
             <View style={styles.heroInfo}>
               <Text style={styles.nickname}>{plant.nickname}</Text>
               <Text style={styles.speciesName}>{speciesTitle}</Text>
-              {species && <Text style={styles.latinName}>{species.botanicalName}</Text>}
+              {Boolean(profile.botanicalName) && (
+                <Text style={styles.latinName}>{profile.botanicalName}</Text>
+              )}
               <View style={styles.spotPill}>
                 <Ionicons name="location-outline" size={12} color={COLORS.primary} />
-                <Text style={styles.spotText}>{t.options.room[plant.roomSpot]}</Text>
+                <Text style={styles.spotText} numberOfLines={1}>
+                  {t.options.room[plant.roomSpot]}
+                </Text>
               </View>
             </View>
             <Pressable style={styles.closeBtn} onPress={() => setSelectedPlantId(null)}>
@@ -193,27 +198,35 @@ export function PlantDetailSheet() {
             <Text style={styles.sectionTitle}>{t.detail.idealCare}</Text>
             <View style={styles.careGrid}>
               <View style={styles.careCell}>
-                <Text style={styles.cellLabel}>💧 {t.detail.waterFreq}</Text>
+                <Text style={styles.cellLabel} numberOfLines={1}>
+                  💧 {t.detail.waterFreq}
+                </Text>
                 <Text style={styles.cellValue}>{interpolate(t.common.everyDays, { n: plant.wateringDays })}</Text>
               </View>
               <View style={styles.careCell}>
-                <Text style={styles.cellLabel}>☀️ {t.detail.light}</Text>
-                <Text style={styles.cellValue}>{t.options.light[species?.idealLight ?? plant.currentLight]}</Text>
+                <Text style={styles.cellLabel} numberOfLines={1}>
+                  ☀️ {t.detail.light}
+                </Text>
+                <Text style={styles.cellValue}>{t.options.light[profile.idealLight]}</Text>
               </View>
               <View style={styles.careCell}>
-                <Text style={styles.cellLabel}>🪴 {t.detail.soil}</Text>
-                <Text style={styles.cellValue}>{t.options.soil[species?.idealSoil ?? plant.currentSoil]}</Text>
+                <Text style={styles.cellLabel} numberOfLines={1}>
+                  🪴 {t.detail.soil}
+                </Text>
+                <Text style={styles.cellValue}>{t.options.soil[profile.idealSoil]}</Text>
               </View>
               <View style={styles.careCell}>
-                <Text style={styles.cellLabel}>💨 {t.detail.humidity}</Text>
-                <Text style={styles.cellValue}>{t.options.humidity[species?.humidity ?? 'medium']}</Text>
+                <Text style={styles.cellLabel} numberOfLines={1}>
+                  💨 {t.detail.humidity}
+                </Text>
+                <Text style={styles.cellValue}>{t.options.humidity[profile.humidity]}</Text>
               </View>
             </View>
 
-            {species && (
+            {Boolean(profile.careTip?.[language]) && (
               <View style={styles.tipCard}>
                 <Text style={styles.tipTitle}>🌱 {t.detail.careTip}</Text>
-                <Text style={styles.tipBody}>{species.careTip[language]}</Text>
+                <Text style={styles.tipBody}>{profile.careTip?.[language]}</Text>
               </View>
             )}
 
@@ -241,21 +254,23 @@ export function PlantDetailSheet() {
                     <View style={styles.petMini}>
                       <Text style={styles.petMiniText}>
                         🐱 {t.detail.cats}:{' '}
-                        <Text style={{ fontFamily: FONTS.sansBold, color: species?.petSafeCats !== false ? COLORS.primary : COLORS.danger }}>
-                          {species?.petSafeCats !== false ? t.detail.safe : t.detail.toxic}
+                        <Text style={{ fontFamily: FONTS.sansBold, color: profile.petSafeCats ? COLORS.primary : COLORS.danger }}>
+                          {profile.petSafeCats ? t.detail.safe : t.detail.toxic}
                         </Text>
                       </Text>
                     </View>
                     <View style={styles.petMini}>
                       <Text style={styles.petMiniText}>
                         🐶 {t.detail.dogs}:{' '}
-                        <Text style={{ fontFamily: FONTS.sansBold, color: species?.petSafeDogs !== false ? COLORS.primary : COLORS.danger }}>
-                          {species?.petSafeDogs !== false ? t.detail.safe : t.detail.toxic}
+                        <Text style={{ fontFamily: FONTS.sansBold, color: profile.petSafeDogs ? COLORS.primary : COLORS.danger }}>
+                          {profile.petSafeDogs ? t.detail.safe : t.detail.toxic}
                         </Text>
                       </Text>
                     </View>
                   </View>
-                  {species && <Text style={styles.petNote}>{species.toxicityNote[language]}</Text>}
+                  {Boolean(profile.toxicityNote?.[language]) && (
+                    <Text style={styles.petNote}>{profile.toxicityNote?.[language]}</Text>
+                  )}
                 </>
               ) : (
                 <View style={styles.petLocked}>
@@ -488,7 +503,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   careCell: {
-    width: '48.5%',
+    width: '48.2%',
+    flexGrow: 1,
     backgroundColor: COLORS.card,
     borderRadius: RADIUS.md,
     borderWidth: 1,
@@ -563,11 +579,13 @@ const styles = StyleSheet.create({
   },
   petRow: {
     flexDirection: 'row',
-    gap: 10,
+    flexWrap: 'wrap',
+    gap: 8,
     marginBottom: 8,
   },
   petMini: {
     flex: 1,
+    minWidth: 120,
     backgroundColor: 'rgba(255,255,255,0.75)',
     borderRadius: RADIUS.sm,
     paddingVertical: 7,

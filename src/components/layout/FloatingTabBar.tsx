@@ -43,7 +43,14 @@ export function FloatingTabBar() {
           )}
           {badge && <View style={styles.badgeDot} />}
         </View>
-        <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{label}</Text>
+        <Text
+          style={[styles.tabLabel, active && styles.tabLabelActive]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.78}
+        >
+          {label}
+        </Text>
       </Pressable>
     );
   };

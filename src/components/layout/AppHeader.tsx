@@ -41,7 +41,7 @@ export function AppHeader() {
             <Ionicons name="add" size={8} color={COLORS.white} />
           </View>
         </View>
-        <Text style={styles.brandText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+        <Text style={styles.brandText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
           {t.brand}
         </Text>
       </Pressable>
@@ -56,13 +56,16 @@ export function AppHeader() {
           }}
         >
           <Ionicons name="globe-outline" size={13} color="#3F78A8" />
-          <Text style={styles.pillText}>{language.toUpperCase()}</Text>
+          <Text style={styles.pillText} numberOfLines={1}>
+            {language.toUpperCase()}
+          </Text>
           <Ionicons name="chevron-down" size={11} color={COLORS.textSecondary} />
         </Pressable>
 
         <Pressable
           style={[
             styles.pill,
+            styles.petPill,
             petModeEnabled && styles.petPillActive,
             !isPro && petChecksUsed > 0 && styles.petPillLocked,
           ]}
@@ -73,7 +76,12 @@ export function AppHeader() {
           }}
         >
           <Text style={styles.paw}>🐾</Text>
-          <Text style={[styles.pillText, petModeEnabled && styles.petTextActive]} numberOfLines={1}>
+          <Text
+            style={[styles.pillText, petModeEnabled && styles.petTextActive]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.82}
+          >
             {petLabel}
           </Text>
           {!isPro && petChecksUsed > 0 && (
@@ -93,7 +101,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 14,
     paddingBottom: 14,
-    gap: 12,
+    gap: 10,
   },
   brandRow: {
     flexDirection: 'row',
@@ -134,19 +142,22 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
     flexShrink: 0,
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 7,
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.primarySoft,
     borderWidth: 1,
     borderColor: '#D6E4DA',
+  },
+  petPill: {
+    flexShrink: 1,
   },
   petPillActive: {
     backgroundColor: COLORS.terracotta,

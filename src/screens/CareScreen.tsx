@@ -192,8 +192,10 @@ const styles = StyleSheet.create({
   },
   summaryTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   summaryLabel: {
     fontFamily: FONTS.sansBold,

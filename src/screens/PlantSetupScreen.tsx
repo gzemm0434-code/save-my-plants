@@ -106,7 +106,9 @@ export function PlantSetupScreen() {
           <Pressable style={styles.backBtn} onPress={closePlantSetup}>
             <Ionicons name="arrow-back" size={20} color={COLORS.text} />
           </Pressable>
-          <Text style={styles.title}>{t.setup.title}</Text>
+          <Text style={[styles.title, { flexShrink: 1, textAlign: 'center' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
+            {t.setup.title}
+          </Text>
           <View style={{ width: 38 }} />
         </View>
 

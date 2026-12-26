@@ -23,6 +23,7 @@ import { evaluatePlantMatch } from '@/engine/recommendation';
 import { getDict, interpolate } from '@/i18n';
 import { COLORS, FONTS, RADIUS } from '@/theme';
 import type {
+  AiErrorCode,
   DiagnosisResult,
   IdentifyResult,
   LightLevel,
@@ -42,6 +43,14 @@ import {
 } from '@/services/haptics';
 
 type ScanStep = 'camera' | 'verify' | 'loading_identify' | 'result';
+
+interface FeedbackOverlay {
+  kind: 'rejected' | 'error';
+  title: string;
+  message: string;
+  canRetry?: boolean;
+  errorCode?: AiErrorCode;
+}
 
 export function ScanScreen() {
   const insets = useSafeAreaInsets();
@@ -70,6 +79,7 @@ export function ScanScreen() {
   const [photoBase64, setPhotoBase64] = useState<string | undefined>();
   const [capturing, setCapturing] = useState(false);
   const [cameraError, setCameraError] = useState(false);
+  const [feedback, setFeedback] = useState<FeedbackOverlay | null>(null);
 
   // Diagnose flow state
   const [soil, setSoil] = useState<SoilCondition | null>(null);
@@ -81,6 +91,7 @@ export function ScanScreen() {
 
   // Identify + Setup flow state (mirrors normal Add Plant features)
   const [identified, setIdentified] = useState<IdentifyResult | null>(null);
+  const [identifyPetKey, setIdentifyPetKey] = useState<string | null>(null);
   const [nickname, setNickname] = useState('');
   const [roomSpot, setRoomSpot] = useState<RoomSpotKey>('living_windowsill');
   const [potColor, setPotColor] = useState<PotColorHex>('#C86D51');
@@ -90,17 +101,39 @@ export function ScanScreen() {
   const beamAnim = useRef(new Animated.Value(0)).current;
   const t = getDict(language);
 
+  const getErrorMessage = useCallback(
+    (code: AiErrorCode): string => {
+      switch (code) {
+        case 'missing_key':
+          return t.scan.errorMissingKey;
+        case 'missing_image':
+          return t.scan.errorMissingImage;
+        case 'network':
+          return t.scan.errorNetwork;
+        case 'timeout':
+          return t.scan.errorTimeout;
+        case 'http':
+          return t.scan.errorHttp;
+        default:
+          return t.scan.errorInvalid;
+      }
+    },
+    [t.scan],
+  );
+
   const resetAll = useCallback(() => {
     setStep('camera');
     setPhotoUri(undefined);
     setPhotoBase64(undefined);
     setCapturing(false);
     setCameraError(false);
+    setFeedback(null);
     setSoil(null);
     setLight(null);
     setAnalyzing(false);
     setDiagnosis(null);
     setIdentified(null);
+    setIdentifyPetKey(null);
     setEnableReminder(true);
     setSaving(false);
     setNickname('');
@@ -118,34 +151,64 @@ export function ScanScreen() {
 
   const runIdentifyForPhoto = useCallback(
     async (uri?: string, base64?: string) => {
+      setFeedback(null);
       setStep('loading_identify');
-      try {
-        const res = await identifyPlantSpecies({
-          photoUri: uri,
-          photoBase64: base64,
-          preferredSpeciesId: presetSpeciesId,
+      const activeLang = useAppStore.getState().language;
+      const res = await identifyPlantSpecies({
+        photoUri: uri,
+        photoBase64: base64,
+        language: activeLang,
+      });
+
+      if (res.status === 'rejected') {
+        // Strict guardrail: do NOT deduct scan/pet quota or hallucinate a plant
+        triggerWarningHaptic();
+        setFeedback({
+          kind: 'rejected',
+          title: t.scan.notPlantTitle,
+          message: res.rejectionReason || t.scan.notPlantFallback,
+          canRetry: false,
         });
-        incrementAiScans();
-        setIdentified(res);
-        const sp = res.speciesId !== 'custom' ? getSpeciesById(res.speciesId) : undefined;
-        const lang = useAppStore.getState().language;
-        setNickname(sp ? sp.commonName[lang].split(' ')[0] : res.speciesName.split(' ')[0]);
-        setPotColor(sp?.defaultPotColor ?? '#C86D51');
-        setSetupSoil(sp?.idealSoil ?? 'slightly_moist');
-        setSetupLight(sp?.idealLight ?? 'bright_indirect');
-        setStep('result');
-        triggerSuccessHaptic();
-      } catch {
         setStep('camera');
+        return;
       }
+
+      if (res.status === 'error') {
+        triggerWarningHaptic();
+        setFeedback({
+          kind: 'error',
+          title: t.scan.errorTitle,
+          message: getErrorMessage(res.errorCode),
+          canRetry: res.errorCode !== 'missing_key' && res.errorCode !== 'missing_image',
+          errorCode: res.errorCode,
+        });
+        setStep('camera');
+        return;
+      }
+
+      const result = res.result;
+      incrementAiScans();
+      setIdentified(result);
+      const sp = result.speciesId !== 'custom' ? getSpeciesById(result.speciesId) : undefined;
+      setIdentifyPetKey(
+        sp ? sp.id : `ai_${result.botanicalName || result.speciesName}_${Date.now().toString(36)}`,
+      );
+      const display = sp ? sp.commonName[activeLang] : result.speciesName;
+      setNickname(display.split(' ')[0]);
+      setPotColor(sp?.defaultPotColor ?? '#C86D51');
+      setSetupSoil(sp?.idealSoil ?? result.careProfile?.idealSoil ?? 'slightly_moist');
+      setSetupLight(sp?.idealLight ?? result.careProfile?.idealLight ?? 'bright_indirect');
+      setStep('result');
+      triggerSuccessHaptic();
     },
-    [incrementAiScans, presetSpeciesId],
+    [getErrorMessage, incrementAiScans, t.scan.errorTitle, t.scan.notPlantFallback, t.scan.notPlantTitle],
   );
 
   const handlePhotoCaptured = useCallback(
     (uri: string, base64?: string | null) => {
       setPhotoUri(uri);
       setPhotoBase64(base64 ?? undefined);
+      setFeedback(null);
       if (scanMode === 'identify') {
         void runIdentifyForPhoto(uri, base64 ?? undefined);
       } else {
@@ -247,7 +310,7 @@ export function ScanScreen() {
   }, [handlePhotoCaptured, showToast, t.scan.galleryDenied]);
 
   useEffect(() => {
-    if (!open || (step !== 'camera' && step !== 'loading_identify')) return;
+    if (!open || (step !== 'camera' && step !== 'loading_identify') || feedback) return;
     beamAnim.setValue(0);
     const loop = Animated.loop(
       Animated.sequence([
@@ -257,22 +320,51 @@ export function ScanScreen() {
     );
     loop.start();
     return () => loop.stop();
-  }, [open, step, beamAnim]);
+  }, [open, step, feedback, beamAnim]);
 
   const runDiagnosis = async () => {
-    if (!soil || !light) return;
+    if (!soil || !light || analyzing) return;
     triggerLightHaptic();
     setAnalyzing(true);
+    setFeedback(null);
     try {
-      const result = await diagnosePlantLeaf({
+      const activeLang = useAppStore.getState().language;
+      const res = await diagnosePlantLeaf({
         photoUri,
         photoBase64,
         preferredSpeciesId: presetSpeciesId,
         soil,
         light,
+        language: activeLang,
       });
+
+      if (res.status === 'rejected') {
+        // Strict guardrail: return to viewfinder box with clear message, no quota deducted
+        triggerWarningHaptic();
+        setFeedback({
+          kind: 'rejected',
+          title: t.scan.notPlantTitle,
+          message: res.rejectionReason || t.scan.notPlantFallback,
+          canRetry: false,
+        });
+        setStep('camera');
+        return;
+      }
+
+      if (res.status === 'error') {
+        triggerWarningHaptic();
+        setFeedback({
+          kind: 'error',
+          title: t.scan.errorTitle,
+          message: getErrorMessage(res.errorCode),
+          canRetry: res.errorCode !== 'missing_key' && res.errorCode !== 'missing_image',
+          errorCode: res.errorCode,
+        });
+        return;
+      }
+
       incrementAiScans();
-      setDiagnosis(result);
+      setDiagnosis(res.result);
       setStep('result');
       triggerSuccessHaptic();
     } finally {
@@ -291,10 +383,10 @@ export function ScanScreen() {
 
     setSaving(true);
     try {
-      const species = getSpeciesById(diagnosis.identifiedSpeciesId ?? 'monstera-deliciosa');
+      const species = getSpeciesById(diagnosis.identifiedSpeciesId);
       const plantName = species
         ? species.commonName[language].split(' ')[0]
-        : diagnosis.identifiedName;
+        : diagnosis.identifiedName.split(' ')[0];
 
       let notificationId: string | undefined;
       if (enableReminder) {
@@ -315,7 +407,8 @@ export function ScanScreen() {
       };
 
       const res = addPlant({
-        speciesId: species?.id ?? 'monstera-deliciosa',
+        speciesId: species?.id ?? 'custom',
+        customSpeciesName: species ? undefined : diagnosis.identifiedName,
         nickname: plantName,
         roomSpot: 'living_windowsill',
         potColor: species?.defaultPotColor ?? '#C86D51',
@@ -343,24 +436,28 @@ export function ScanScreen() {
   const handleSaveIdentifiedToShelf = () => {
     if (!identified) return;
     const sp = identified.speciesId !== 'custom' ? getSpeciesById(identified.speciesId) : undefined;
+    const care = identified.careProfile;
     const displayName = sp ? sp.commonName[language] : identified.speciesName;
     const finalNickname = nickname.trim() || displayName.split(' ')[0];
-    const rec = evaluatePlantMatch(
-      sp ?? { idealLight: 'bright_indirect', idealSoil: 'slightly_moist', wateringDays: 7 },
-      setupSoil,
-      setupLight,
-    );
-    const nextOffsetDays = rec.adjustedNextWaterDays === 0 ? (sp?.wateringDays ?? 7) : 1;
+    const profileForMatch = sp ?? care ?? {
+      idealLight: 'bright_indirect' as LightLevel,
+      idealSoil: 'slightly_moist' as SoilCondition,
+      wateringDays: 7,
+    };
+    const rec = evaluatePlantMatch(profileForMatch, setupSoil, setupLight);
+    const wateringDays = sp?.wateringDays ?? care?.wateringDays ?? 7;
+    const nextOffsetDays = rec.adjustedNextWaterDays === 0 ? wateringDays : 1;
 
     const res = addPlant({
       speciesId: sp?.id ?? 'custom',
       customSpeciesName: sp ? undefined : identified.speciesName,
+      aiCareProfile: sp ? undefined : care,
       nickname: finalNickname,
       roomSpot,
       potColor,
       currentSoil: setupSoil,
       currentLight: setupLight,
-      wateringDays: sp?.wateringDays ?? 7,
+      wateringDays,
       lastWateredAt: new Date(
         Date.now() - (setupSoil === 'dry' ? nextOffsetDays : 1) * 24 * 60 * 60 * 1000,
       ).toISOString(),
@@ -383,19 +480,30 @@ export function ScanScreen() {
     identified && identified.speciesId !== 'custom'
       ? getSpeciesById(identified.speciesId)
       : undefined;
+  const activeCare = identifiedSpecies ?? identified?.careProfile;
 
-  const activePetSpecies = isIdentify ? identifiedSpecies : diagSpecies;
+  // Unique pet safety tracking key (prevents custom AI species sharing 'custom')
+  const diagPetKey = diagSpecies?.id ?? (diagnosis ? `diag_${diagnosis.id}` : null);
+  const activePetKey = isIdentify ? identifyPetKey : diagPetKey;
   const petUnlocked = Boolean(
-    activePetSpecies && (isPro || revealedPetSpeciesIds.includes(activePetSpecies.id)),
+    activePetKey && (isPro || revealedPetSpeciesIds.includes(activePetKey)),
   );
-  const petSafe = activePetSpecies
-    ? activePetSpecies.petSafeCats && activePetSpecies.petSafeDogs
-    : true;
+  const activePetCats = isIdentify
+    ? (identifiedSpecies?.petSafeCats ?? identified?.careProfile?.petSafeCats ?? true)
+    : (diagSpecies?.petSafeCats ?? diagnosis?.petSafeCats ?? true);
+  const activePetDogs = isIdentify
+    ? (identifiedSpecies?.petSafeDogs ?? identified?.careProfile?.petSafeDogs ?? true)
+    : (diagSpecies?.petSafeDogs ?? diagnosis?.petSafeDogs ?? true);
+  const activePetNote = isIdentify
+    ? (identifiedSpecies?.toxicityNote[language] ?? identified?.careProfile?.toxicityNote[language] ?? '')
+    : (diagSpecies?.toxicityNote[language] ?? diagnosis?.toxicityNote?.[language] ?? '');
+  const petSafe = activePetCats && activePetDogs;
 
   const isDark = step === 'camera' || step === 'loading_identify';
   const canShowLiveCamera =
     open &&
     step === 'camera' &&
+    !feedback &&
     Boolean(permission?.granted) &&
     !cameraError &&
     Platform.OS !== 'web';
@@ -410,6 +518,12 @@ export function ScanScreen() {
         : isIdentify
           ? t.scan.identifyResultTitle
           : t.scan.resultTitle;
+
+  const handleOpenCatalogFromError = () => {
+    resetAll();
+    closeScanModal();
+    openCatalogModal();
+  };
 
   return (
     <OverlayContainer visible={open} zIndex={140} animation="slide" onRequestClose={handleClose}>
@@ -426,6 +540,7 @@ export function ScanScreen() {
             style={[styles.closeCircle, isDark && styles.closeCircleDark]}
             onPress={() => {
               if (step === 'verify') {
+                setFeedback(null);
                 setStep('camera');
               } else {
                 handleClose();
@@ -438,7 +553,12 @@ export function ScanScreen() {
               color={isDark ? COLORS.white : COLORS.text}
             />
           </Pressable>
-          <Text style={[styles.headerTitle, !isDark && { color: COLORS.text }]} numberOfLines={1}>
+          <Text
+            style={[styles.headerTitle, !isDark && { color: COLORS.text }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.82}
+          >
             {headerTitle}
           </Text>
           <View style={{ width: 38 }} />
@@ -450,6 +570,83 @@ export function ScanScreen() {
             <View style={styles.frame}>
               {step === 'loading_identify' && photoUri ? (
                 <Image source={{ uri: photoUri }} style={styles.fullPreview} />
+              ) : feedback ? (
+                <>
+                  {photoUri && (
+                    <Image
+                      source={{ uri: photoUri }}
+                      style={[styles.fullPreview, { opacity: 0.25 }]}
+                    />
+                  )}
+                  <View style={styles.feedbackOverlay}>
+                    <View
+                      style={[
+                        styles.feedbackIconCircle,
+                        feedback.kind === 'rejected'
+                          ? { backgroundColor: COLORS.amberSoft }
+                          : { backgroundColor: COLORS.dangerSoft },
+                      ]}
+                    >
+                      <Ionicons
+                        name={feedback.kind === 'rejected' ? 'ban-outline' : 'cloud-offline-outline'}
+                        size={30}
+                        color={feedback.kind === 'rejected' ? COLORS.amber : COLORS.danger}
+                      />
+                    </View>
+                    <Text style={styles.feedbackTitle}>{feedback.title}</Text>
+                    <Text style={styles.feedbackBody}>{feedback.message}</Text>
+
+                    <View style={styles.feedbackBtns}>
+                      {feedback.canRetry && photoUri && (
+                        <Pressable
+                          style={styles.feedbackPrimaryBtn}
+                          onPress={() => {
+                            triggerLightHaptic();
+                            if (isIdentify) {
+                              void runIdentifyForPhoto(photoUri, photoBase64);
+                            } else {
+                              setFeedback(null);
+                              setStep('verify');
+                            }
+                          }}
+                        >
+                          <Ionicons name="refresh" size={16} color={COLORS.white} />
+                          <Text style={styles.feedbackPrimaryText}>{t.scan.retryBtn}</Text>
+                        </Pressable>
+                      )}
+
+                      <Pressable
+                        style={feedback.canRetry ? styles.feedbackSecondaryBtn : styles.feedbackPrimaryBtn}
+                        onPress={() => {
+                          triggerLightHaptic();
+                          setFeedback(null);
+                          setPhotoUri(undefined);
+                          setPhotoBase64(undefined);
+                        }}
+                      >
+                        <Ionicons name="camera-outline" size={16} color={COLORS.white} />
+                        <Text style={styles.feedbackPrimaryText}>{t.scan.retakeBtn}</Text>
+                      </Pressable>
+
+                      <Pressable
+                        style={styles.feedbackSecondaryBtn}
+                        onPress={() => void pickFromGallery()}
+                      >
+                        <Ionicons name="images-outline" size={16} color={COLORS.white} />
+                        <Text style={styles.feedbackSecondaryText}>{t.scan.gallery}</Text>
+                      </Pressable>
+
+                      {feedback.kind === 'error' && feedback.errorCode === 'missing_key' && isIdentify && (
+                        <Pressable
+                          style={styles.feedbackLinkBtn}
+                          onPress={handleOpenCatalogFromError}
+                        >
+                          <Text style={styles.feedbackLinkText}>{t.scan.pickCatalogBtn} →</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  </View>
+                </>
               ) : canShowLiveCamera ? (
                 <CameraView
                   ref={cameraRef}
@@ -483,7 +680,7 @@ export function ScanScreen() {
               )}
 
               {/* Subtle corner framing brackets inside viewfinder */}
-              {(canShowLiveCamera || step === 'loading_identify') && (
+              {(canShowLiveCamera || step === 'loading_identify') && !feedback && (
                 <>
                   <View style={[styles.corner, styles.cornerTL]} pointerEvents="none" />
                   <View style={[styles.corner, styles.cornerTR]} pointerEvents="none" />
@@ -493,7 +690,7 @@ export function ScanScreen() {
               )}
 
               {/* Scan beam overlay */}
-              {(canShowLiveCamera || step === 'loading_identify') && (
+              {(canShowLiveCamera || step === 'loading_identify') && !feedback && (
                 <Animated.View
                   pointerEvents="none"
                   style={[
@@ -517,15 +714,19 @@ export function ScanScreen() {
                 </Animated.View>
               )}
 
-              {(canShowLiveCamera || step === 'loading_identify') && (
+              {(canShowLiveCamera || step === 'loading_identify') && !feedback && (
                 <View style={styles.hintPill} pointerEvents="none">
                   {step === 'loading_identify' ? (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <ActivityIndicator size="small" color="#80FFB5" />
-                      <Text style={styles.hintText}>{t.scan.identifying}</Text>
+                      <Text style={styles.hintText} numberOfLines={1}>
+                        {t.scan.identifying}
+                      </Text>
                     </View>
                   ) : (
-                    <Text style={styles.hintText}>{t.scan.hint}</Text>
+                    <Text style={styles.hintText} numberOfLines={1}>
+                      {t.scan.hint}
+                    </Text>
                   )}
                 </View>
               )}
@@ -537,13 +738,23 @@ export function ScanScreen() {
                   <View style={styles.galleryBox}>
                     <Ionicons name="images-outline" size={22} color={COLORS.white} />
                   </View>
-                  <Text style={styles.sideCtrlLabel}>{t.scan.gallery}</Text>
+                  <Text style={styles.sideCtrlLabel} numberOfLines={1}>
+                    {t.scan.gallery}
+                  </Text>
                 </Pressable>
 
                 <Pressable
                   style={[styles.shutterOuter, capturing && { opacity: 0.6 }]}
                   disabled={capturing}
-                  onPress={() => void handleShutter()}
+                  onPress={() => {
+                    if (feedback) {
+                      setFeedback(null);
+                      setPhotoUri(undefined);
+                      setPhotoBase64(undefined);
+                      return;
+                    }
+                    void handleShutter();
+                  }}
                 >
                   <View style={styles.shutterInner}>
                     {capturing ? (
@@ -580,6 +791,29 @@ export function ScanScreen() {
                 <PlantIllustration archetype="monstera" potColor="#C86D51" size={112} isYellowing />
               )}
             </View>
+
+            {feedback && (
+              <View style={styles.inlineErrorCard}>
+                <View style={styles.inlineErrorHead}>
+                  <Ionicons name="cloud-offline-outline" size={18} color={COLORS.danger} />
+                  <Text style={styles.inlineErrorTitle}>{feedback.title}</Text>
+                </View>
+                <Text style={styles.inlineErrorBody}>{feedback.message}</Text>
+                <View style={styles.inlineErrorActions}>
+                  <Pressable
+                    style={styles.inlineErrorBtn}
+                    onPress={() => {
+                      setFeedback(null);
+                      setPhotoUri(undefined);
+                      setPhotoBase64(undefined);
+                      setStep('camera');
+                    }}
+                  >
+                    <Text style={styles.inlineErrorBtnText}>{t.scan.retakeBtn}</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
 
             <Text style={styles.verifySub}>{t.scan.verifySub}</Text>
 
@@ -633,16 +867,20 @@ export function ScanScreen() {
               {analyzing ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                   <ActivityIndicator color={COLORS.white} />
-                  <Text style={styles.analyzeText}>{t.scan.analyzing}</Text>
+                  <Text style={[styles.analyzeText, { flexShrink: 1 }]} numberOfLines={2}>
+                    {t.scan.analyzing}
+                  </Text>
                 </View>
               ) : (
-                <Text style={styles.analyzeText}>🩺 {t.scan.analyzeCta}</Text>
+                <Text style={styles.analyzeText}>
+                  🩺 {feedback?.canRetry ? t.scan.retryBtn : t.scan.analyzeCta}
+                </Text>
               )}
             </Pressable>
           </ScrollView>
         )}
 
-        {/* STEP 3A (IDENTIFY MODE from + button): SPECIES CARE GUIDE + FULL ADD-PLANT SETUP */}
+        {/* STEP 3A (IDENTIFY MODE): AI SPECIES CARE GUIDE + FULL ADD-PLANT SETUP */}
         {step === 'result' && isIdentify && identified && (
           <ScrollView
             style={{ flex: 1 }}
@@ -657,7 +895,10 @@ export function ScanScreen() {
                 {photoUri && <Image source={{ uri: photoUri }} style={styles.capturedThumb} />}
                 <View style={styles.potPreviewBox}>
                   <PlantIllustration
-                    archetype={identifiedSpecies?.visualArchetype ?? 'upright_leaf'}
+                    archetype={
+                      identifiedSpecies?.visualArchetype ??
+                      (identified.category === 'flower' ? 'orchid' : 'upright_leaf')
+                    }
                     potColor={potColor}
                     bloomColor={identifiedSpecies?.bloomColor}
                     size={84}
@@ -665,19 +906,26 @@ export function ScanScreen() {
                 </View>
               </View>
 
-              <View style={styles.sourcePill}>
-                <Text style={styles.sourceText}>
-                  {identified.source === 'gemini'
-                    ? t.scan.identifySourceGemini
-                    : t.scan.identifySourceLocal}
-                </Text>
+              <View style={styles.badgeRowCenter}>
+                <View style={styles.sourcePill}>
+                  <Text style={styles.sourceText}>{t.scan.identifySourceGemini}</Text>
+                </View>
+                <View style={styles.categoryPill}>
+                  <Text style={styles.categoryText}>
+                    {(identifiedSpecies?.category ?? identified.category) === 'flower'
+                      ? `🌸 ${t.scan.categoryFlower}`
+                      : `🌿 ${t.scan.categoryPlant}`}
+                  </Text>
+                </View>
               </View>
 
               <Text style={styles.identifyName}>
                 {identifiedSpecies ? identifiedSpecies.commonName[language] : identified.speciesName}
               </Text>
-              {identifiedSpecies && (
-                <Text style={styles.latinName}>{identifiedSpecies.botanicalName}</Text>
+              {(identifiedSpecies?.botanicalName || identified.botanicalName) && (
+                <Text style={styles.latinName}>
+                  {identifiedSpecies?.botanicalName ?? identified.botanicalName}
+                </Text>
               )}
 
               <Pressable
@@ -697,41 +945,49 @@ export function ScanScreen() {
             {/* Care Specs Grid: Watering, Light, Soil, Humidity */}
             <View style={styles.careGrid}>
               <View style={styles.careCell}>
-                <Text style={styles.cellLabel}>💧 {t.detail.waterFreq}</Text>
+                <Text style={styles.cellLabel} numberOfLines={1}>
+                  💧 {t.detail.waterFreq}
+                </Text>
                 <Text style={styles.cellValue}>
-                  {interpolate(t.common.everyDays, { n: identifiedSpecies?.wateringDays ?? 7 })}
+                  {interpolate(t.common.everyDays, { n: activeCare?.wateringDays ?? 7 })}
                 </Text>
               </View>
               <View style={styles.careCell}>
-                <Text style={styles.cellLabel}>☀️ {t.detail.light}</Text>
+                <Text style={styles.cellLabel} numberOfLines={1}>
+                  ☀️ {t.detail.light}
+                </Text>
                 <Text style={styles.cellValue}>
-                  {t.options.light[identifiedSpecies?.idealLight ?? 'bright_indirect']}
+                  {t.options.light[activeCare?.idealLight ?? 'bright_indirect']}
                 </Text>
               </View>
               <View style={styles.careCell}>
-                <Text style={styles.cellLabel}>🪴 {t.detail.soil}</Text>
+                <Text style={styles.cellLabel} numberOfLines={1}>
+                  🪴 {t.detail.soil}
+                </Text>
                 <Text style={styles.cellValue}>
-                  {t.options.soil[identifiedSpecies?.idealSoil ?? 'slightly_moist']}
+                  {t.options.soil[activeCare?.idealSoil ?? 'slightly_moist']}
                 </Text>
               </View>
               <View style={styles.careCell}>
-                <Text style={styles.cellLabel}>💨 {t.detail.humidity}</Text>
+                <Text style={styles.cellLabel} numberOfLines={1}>
+                  💨 {t.detail.humidity}
+                </Text>
                 <Text style={styles.cellValue}>
-                  {t.options.humidity[identifiedSpecies?.humidity ?? 'medium']}
+                  {t.options.humidity[activeCare?.humidity ?? 'medium']}
                 </Text>
               </View>
             </View>
 
             {/* How to Care Card */}
-            {identifiedSpecies && (
+            {Boolean(activeCare?.careTip[language]) && (
               <View style={styles.howToCareCard}>
                 <Text style={styles.howToTitle}>🌱 {t.scan.howToCare}</Text>
-                <Text style={styles.howToBody}>{identifiedSpecies.careTip[language]}</Text>
+                <Text style={styles.howToBody}>{activeCare?.careTip[language]}</Text>
               </View>
             )}
 
             {/* Pet Safety respecting 1 Free rule */}
-            {identifiedSpecies && (
+            {activePetKey && (
               <Pressable
                 style={[
                   styles.petResultCard,
@@ -741,8 +997,8 @@ export function ScanScreen() {
                       : { backgroundColor: COLORS.dangerSoft }),
                 ]}
                 onPress={() => {
-                  if (!petUnlocked) {
-                    const ok = revealPetSafety(identifiedSpecies.id);
+                  if (!petUnlocked && activePetKey) {
+                    const ok = revealPetSafety(activePetKey);
                     if (!ok) triggerWarningHaptic();
                   }
                 }}
@@ -757,17 +1013,16 @@ export function ScanScreen() {
                       ? t.guide.oneFreePill
                       : 'PRO 🔒'}
                 </Text>
-                {petUnlocked && (
-                  <Text style={styles.petResultNote}>
-                    {identifiedSpecies.toxicityNote[language]}
-                  </Text>
+                {petUnlocked && Boolean(activePetNote) && (
+                  <Text style={styles.petResultNote}>{activePetNote}</Text>
                 )}
               </Pressable>
             )}
 
-            {/* Full Plant Setup Controls (Identical to normal Add Plant screen) */}
+            {/* Full Plant Setup Controls (Identical to normal Add Plant screen, with live AI profile) */}
             <PlantSetupControls
               species={identifiedSpecies}
+              aiProfile={identified.careProfile}
               nickname={nickname}
               onChangeNickname={setNickname}
               roomSpot={roomSpot}
@@ -790,7 +1045,7 @@ export function ScanScreen() {
           </ScrollView>
         )}
 
-        {/* STEP 3B (DIAGNOSE MODE from Home banner): DISEASE REPORT + 3-STEP RESCUE */}
+        {/* STEP 3B (DIAGNOSE MODE): DISEASE REPORT + 3-STEP RESCUE */}
         {step === 'result' && !isIdentify && diagnosis && (
           <ScrollView
             style={{ flex: 1 }}
@@ -802,9 +1057,7 @@ export function ScanScreen() {
             <View style={styles.resultCard}>
               <View style={styles.badgeRow}>
                 <View style={styles.sourcePill}>
-                  <Text style={styles.sourceText}>
-                    {diagnosis.source === 'gemini' ? t.scan.sourceGemini : t.scan.sourceMock}
-                  </Text>
+                  <Text style={styles.sourceText}>{t.scan.sourceGemini}</Text>
                 </View>
                 <View
                   style={[
@@ -850,7 +1103,7 @@ export function ScanScreen() {
               <Text style={styles.resultSummary}>{diagnosis.summary[language]}</Text>
             </View>
 
-            {diagSpecies && (
+            {activePetKey && (
               <Pressable
                 style={[
                   styles.petResultCard,
@@ -860,8 +1113,8 @@ export function ScanScreen() {
                       : { backgroundColor: COLORS.dangerSoft }),
                 ]}
                 onPress={() => {
-                  if (!petUnlocked) {
-                    const ok = revealPetSafety(diagSpecies.id);
+                  if (!petUnlocked && activePetKey) {
+                    const ok = revealPetSafety(activePetKey);
                     if (!ok) triggerWarningHaptic();
                   }
                 }}
@@ -876,8 +1129,8 @@ export function ScanScreen() {
                       ? t.guide.oneFreePill
                       : 'PRO 🔒'}
                 </Text>
-                {petUnlocked && (
-                  <Text style={styles.petResultNote}>{diagSpecies.toxicityNote[language]}</Text>
+                {petUnlocked && Boolean(activePetNote) && (
+                  <Text style={styles.petResultNote}>{activePetNote}</Text>
                 )}
               </Pressable>
             )}
@@ -974,6 +1227,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   closeCircleDark: {
     backgroundColor: 'rgba(255,255,255,0.12)',
@@ -1007,8 +1261,86 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   fullPreview: {
+    ...StyleSheet.absoluteFillObject,
     width: '100%',
     height: '100%',
+  },
+  feedbackOverlay: {
+    paddingHorizontal: 22,
+    paddingVertical: 20,
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+  },
+  feedbackIconCircle: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  feedbackTitle: {
+    fontFamily: FONTS.serifBold,
+    fontSize: 21,
+    color: COLORS.white,
+    textAlign: 'center',
+  },
+  feedbackBody: {
+    fontFamily: FONTS.sans,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: 'rgba(255,255,255,0.88)',
+    textAlign: 'center',
+    maxWidth: 290,
+  },
+  feedbackBtns: {
+    width: '100%',
+    gap: 10,
+    marginTop: 8,
+    alignItems: 'center',
+  },
+  feedbackPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.terracotta,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    minWidth: 200,
+  },
+  feedbackPrimaryText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 14,
+    color: COLORS.white,
+  },
+  feedbackSecondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+    minWidth: 200,
+  },
+  feedbackSecondaryText: {
+    fontFamily: FONTS.sansSemi,
+    fontSize: 13.5,
+    color: COLORS.white,
+  },
+  feedbackLinkBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  feedbackLinkText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 13,
+    color: '#A5F4C6',
+    textDecorationLine: 'underline',
   },
   permCard: {
     paddingHorizontal: 24,
@@ -1105,6 +1437,7 @@ const styles = StyleSheet.create({
   hintPill: {
     position: 'absolute',
     bottom: 18,
+    maxWidth: '88%',
     backgroundColor: 'rgba(10,20,14,0.62)',
     borderRadius: RADIUS.pill,
     paddingHorizontal: 16,
@@ -1114,6 +1447,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.sansMedium,
     fontSize: 12.5,
     color: COLORS.white,
+    textAlign: 'center',
   },
   controlsRow: {
     width: '100%',
@@ -1122,7 +1456,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
   },
   sideCtrl: {
-    width: 72,
+    width: 78,
     alignItems: 'center',
     gap: 6,
   },
@@ -1188,6 +1522,49 @@ const styles = StyleSheet.create({
     height: 150,
     borderRadius: 18,
   },
+  inlineErrorCard: {
+    backgroundColor: COLORS.dangerSoft,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#EBC2BC',
+    padding: 14,
+    gap: 6,
+  },
+  inlineErrorHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  inlineErrorTitle: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 13.5,
+    color: COLORS.danger,
+    flex: 1,
+  },
+  inlineErrorBody: {
+    fontFamily: FONTS.sans,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.text,
+  },
+  inlineErrorActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+    marginTop: 4,
+  },
+  inlineErrorBtn: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: '#E2B3AD',
+  },
+  inlineErrorBtnText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 12,
+    color: COLORS.danger,
+  },
   verifySub: {
     fontFamily: FONTS.sans,
     fontSize: 13.5,
@@ -1206,7 +1583,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
-    paddingHorizontal: 15,
+    paddingHorizontal: 14,
     paddingVertical: 11,
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.card,
@@ -1229,6 +1606,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.terracotta,
     borderRadius: RADIUS.pill,
     paddingVertical: 16,
+    paddingHorizontal: 18,
     alignItems: 'center',
     marginTop: 12,
   },
@@ -1236,6 +1614,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.sansBold,
     fontSize: 15,
     color: COLORS.white,
+    textAlign: 'center',
   },
   resultBody: {
     paddingHorizontal: 20,
@@ -1272,6 +1651,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  badgeRowCenter: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  categoryPill: {
+    backgroundColor: COLORS.card,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  categoryText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 11,
+    color: COLORS.textSecondary,
+  },
   identifyName: {
     fontFamily: FONTS.serifBold,
     fontSize: 22,
@@ -1283,6 +1681,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontStyle: 'italic',
     color: COLORS.textMuted,
+    textAlign: 'center',
   },
   changeSpeciesBtn: {
     flexDirection: 'row',
@@ -1300,6 +1699,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.sansSemi,
     fontSize: 12,
     color: COLORS.primary,
+    flexShrink: 1,
   },
   careGrid: {
     flexDirection: 'row',
@@ -1307,7 +1707,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   careCell: {
-    width: '48.5%',
+    width: '48.2%',
+    flexGrow: 1,
     backgroundColor: COLORS.card,
     borderRadius: RADIUS.md,
     borderWidth: 1,
@@ -1437,6 +1838,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   stepNumText: {
     fontFamily: FONTS.sansBold,
@@ -1459,12 +1861,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.amberSoft,
     borderRadius: RADIUS.pill,
     paddingVertical: 11,
+    paddingHorizontal: 14,
     alignItems: 'center',
   },
   unlockStepsText: {
     fontFamily: FONTS.sansBold,
     fontSize: 13,
     color: '#8A540E',
+    textAlign: 'center',
   },
   reminderCard: {
     flexDirection: 'row',
@@ -1489,12 +1893,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primaryDark,
     borderRadius: RADIUS.pill,
     paddingVertical: 16,
+    paddingHorizontal: 18,
     alignItems: 'center',
   },
   saveBtnText: {
     fontFamily: FONTS.sansBold,
     fontSize: 15.5,
     color: COLORS.white,
+    textAlign: 'center',
   },
   rescanBtn: {
     alignItems: 'center',

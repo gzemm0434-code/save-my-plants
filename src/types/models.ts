@@ -50,9 +50,24 @@ export type IssueKey =
   | 'sunburn'
   | 'fungal_spot'
   | 'spider_mites'
-  | 'low_light_stress';
+  | 'low_light_stress'
+  | 'nutrient_deficiency';
 
 export type LocalizedText = Record<Language, string>;
+
+export interface AiCareProfile {
+  category: PlantCategory;
+  botanicalName: string;
+  wateringDays: number;
+  idealLight: LightLevel;
+  idealSoil: SoilCondition;
+  difficulty: Difficulty;
+  humidity: 'low' | 'medium' | 'high';
+  petSafeCats: boolean;
+  petSafeDogs: boolean;
+  toxicityNote: LocalizedText;
+  careTip: LocalizedText;
+}
 
 export interface Species {
   id: string;
@@ -94,12 +109,17 @@ export interface DiagnosisResult {
   photoUri?: string;
   identifiedSpeciesId?: string;
   identifiedName: string;
+  botanicalName?: string;
+  confidence?: number;
   issueKey: IssueKey;
   issueTitle: LocalizedText;
   urgency: Severity;
   summary: LocalizedText;
   soilInput: SoilCondition;
   lightInput: LightLevel;
+  petSafeCats?: boolean;
+  petSafeDogs?: boolean;
+  toxicityNote?: LocalizedText;
   rescueSteps: RescueStep[];
   diagnosedAt: string;
   followUpDueAt?: string;
@@ -111,6 +131,7 @@ export interface ShelfPlant {
   id: string;
   speciesId: string;
   customSpeciesName?: string;
+  aiCareProfile?: AiCareProfile;
   nickname: string;
   roomSpot: RoomSpotKey;
   potColor: PotColorHex;
@@ -159,13 +180,45 @@ export interface SymptomGuideItem {
 
 export type ScanMode = 'diagnose' | 'identify';
 
+export type AiErrorCode =
+  | 'missing_key'
+  | 'missing_image'
+  | 'network'
+  | 'timeout'
+  | 'http'
+  | 'invalid_response';
+
 export interface IdentifyResult {
   speciesId: string;
   speciesName: string;
-  source: 'gemini' | 'local';
-  confidence: 'high' | 'medium';
-  note?: LocalizedText;
+  botanicalName?: string;
+  category?: PlantCategory;
+  source: 'gemini';
+  confidence: number;
+  careProfile?: AiCareProfile;
 }
+
+export interface AiRejection {
+  status: 'rejected';
+  rejectionReason: string;
+  confidence: number;
+}
+
+export interface AiError {
+  status: 'error';
+  errorCode: AiErrorCode;
+  message?: string;
+}
+
+export type IdentifyResponse =
+  | { status: 'ok'; result: IdentifyResult }
+  | AiRejection
+  | AiError;
+
+export type DiagnoseResponse =
+  | { status: 'ok'; result: DiagnosisResult }
+  | AiRejection
+  | AiError;
 
 export interface ToastMessage {
   id: string;

@@ -59,7 +59,7 @@ function AppContent() {
     });
   }, [setProStatus]);
 
-  const handleGetStarted = () => {
+  const handleFinishOnboarding = () => {
     Animated.timing(fadeAnim, {
       toValue: 0,
       duration: 180,
@@ -83,41 +83,45 @@ function AppContent() {
     );
   }
 
-  if (!hasCompletedOnboarding) {
-    return (
-      <Animated.View style={[styles.root, { opacity: fadeAnim }]}>
-        <StatusBar style="dark" />
-        <WelcomeScreen onGetStarted={handleGetStarted} />
-      </Animated.View>
-    );
-  }
-
   return (
-    <Animated.View style={[styles.root, { opacity: fadeAnim }]}>
-      <SafeAreaView style={styles.root} edges={['top']}>
-        <StatusBar style="dark" />
-        <AppHeader />
+    <View style={styles.root}>
+      <Animated.View style={[styles.root, { opacity: fadeAnim }]}>
+        {!hasCompletedOnboarding ? (
+          <>
+            <StatusBar style="dark" />
+            <WelcomeScreen onSkip={handleFinishOnboarding} />
+          </>
+        ) : (
+          <SafeAreaView style={styles.root} edges={['top']}>
+            <StatusBar style="dark" />
+            <AppHeader />
 
-        <View style={styles.screenArea}>
-          {activeTab === 'shelf' && <ShelfScreen />}
-          {activeTab === 'care' && <CareScreen />}
-          {activeTab === 'guide' && <GuideScreen />}
-          {activeTab === 'pro' && <ProScreen />}
-        </View>
+            <View style={styles.screenArea}>
+              {activeTab === 'shelf' && <ShelfScreen />}
+              {activeTab === 'care' && <CareScreen />}
+              {activeTab === 'guide' && <GuideScreen />}
+              {activeTab === 'pro' && <ProScreen />}
+            </View>
 
-        <FloatingTabBar />
-      </SafeAreaView>
+            <FloatingTabBar />
+          </SafeAreaView>
+        )}
+      </Animated.View>
 
-      {/* Single-window overlay stack (avoids iOS UIKit nested Modal conflicts) */}
-      <PlantDetailSheet />
-      <AddActionSheet />
+      {/* Single-window overlay stack mounted across onboarding and main app */}
+      {hasCompletedOnboarding && (
+        <>
+          <PlantDetailSheet />
+          <AddActionSheet />
+        </>
+      )}
       <ScanScreen />
       <CatalogScreen />
       <PlantSetupScreen />
       <LanguageSheet />
       <PaywallGateModal />
       <ToastBanner />
-    </Animated.View>
+    </View>
   );
 }
 

@@ -5,6 +5,7 @@ import { evaluatePlantMatch } from '@/engine/recommendation';
 import { getDict, interpolate, resolveRecText } from '@/i18n';
 import { COLORS, FONTS, POT_COLORS, RADIUS, ROOM_SPOTS } from '@/theme';
 import type {
+  AiCareProfile,
   LightLevel,
   PotColorHex,
   RoomSpotKey,
@@ -21,6 +22,7 @@ const FALLBACK_PROFILE = {
 
 interface Props {
   species?: Species;
+  aiProfile?: AiCareProfile;
   nickname: string;
   onChangeNickname: (val: string) => void;
   roomSpot: RoomSpotKey;
@@ -35,6 +37,7 @@ interface Props {
 
 export function PlantSetupControls({
   species,
+  aiProfile,
   nickname,
   onChangeNickname,
   roomSpot,
@@ -50,9 +53,9 @@ export function PlantSetupControls({
   const t = getDict(language);
 
   const recommendation = useMemo(() => {
-    const profile = species ?? FALLBACK_PROFILE;
+    const profile = species ?? aiProfile ?? FALLBACK_PROFILE;
     return evaluatePlantMatch(profile, soil, light);
-  }, [species, soil, light]);
+  }, [species, aiProfile, soil, light]);
 
   const recBg =
     recommendation.level === 'optimal'
