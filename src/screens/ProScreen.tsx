@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -12,14 +12,17 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppStore } from '@/store/useAppStore';
-import { getDict } from '@/i18n';
+import { getDict, interpolate } from '@/i18n';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '@/theme';
 import type { PlanId } from '@/types/models';
 import {
+  fetchPaywallPlans,
   getManageSubscriptionsUrl,
+  isRevenueCatConfigured,
   purchasePlan,
   restoreSubscriptions,
   SUBSCRIPTION_PLANS,
+  type LivePaywallPlan,
 } from '@/services/subscription';
 import { LEGAL_URLS } from '@/config/legal';
 import {
@@ -27,6 +30,42 @@ import {
   triggerSuccessHaptic,
   triggerWarningHaptic,
 } from '@/services/haptics';
+
+const INITIAL_PLANS: Record<PlanId, LivePaywallPlan> = {
+  weekly: {
+    id: 'weekly',
+    productId: '',
+    packageId: '',
+    priceString: '$4.99',
+    pricePerMonthString: null,
+    hasFreeTrial: false,
+    trialDays: 0,
+    trialEligible: false,
+    isFromStore: false,
+  },
+  monthly: {
+    id: 'monthly',
+    productId: '',
+    packageId: '',
+    priceString: '$19.99',
+    pricePerMonthString: null,
+    hasFreeTrial: false,
+    trialDays: 0,
+    trialEligible: false,
+    isFromStore: false,
+  },
+  yearly: {
+    id: 'yearly',
+    productId: '',
+    packageId: '',
+    priceString: '$49.99',
+    pricePerMonthString: '$4.17',
+    hasFreeTrial: true,
+    trialDays: 3,
+    trialEligible: true,
+    isFromStore: false,
+  },
+};
 
 export function ProScreen() {
   const insets = useSafeAreaInsets();
@@ -38,9 +77,34 @@ export function ProScreen() {
   const showToast = useAppStore((s) => s.showToast);
 
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('yearly');
+  const [livePlans, setLivePlans] = useState<Record<PlanId, LivePaywallPlan>>(INITIAL_PLANS);
+  const [loadingPlans, setLoadingPlans] = useState(false);
+  const [plansLoadFailed, setPlansLoadFailed] = useState(false);
   const [purchasing, setPurchasing] = useState(false);
+  const [restoring, setRestoring] = useState(false);
 
   const t = getDict(language);
+
+  const loadPlans = useCallback(async () => {
+    if (!isRevenueCatConfigured()) return;
+    setLoadingPlans(true);
+    setPlansLoadFailed(false);
+    try {
+      const res = await fetchPaywallPlans();
+      setLivePlans(res.plans);
+      if (!res.ok) {
+        setPlansLoadFailed(true);
+      }
+    } finally {
+      setLoadingPlans(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isPro) {
+      void loadPlans();
+    }
+  }, [isPro, loadPlans]);
 
   const openExternalUrl = async (url: string) => {
     triggerLightHaptic();
@@ -59,18 +123,22 @@ export function ProScreen() {
   };
 
   const handleSubscribe = async () => {
-    if (purchasing) return;
+    if (purchasing || restoring) return;
     triggerLightHaptic();
     setPurchasing(true);
-    const canTrial = selectedPlan === 'yearly';
     try {
       const res = await purchasePlan(selectedPlan);
       if (res.ok) {
-        setProStatus(true, selectedPlan, canTrial);
+        setProStatus(true, res.plan ?? selectedPlan, Boolean(res.trialActive));
         triggerSuccessHaptic();
         showToast(t.pro.purchaseSuccess, '👑', 'success');
       } else if (res.cancelled) {
         // User closed App Store / Google Play sheet — no error needed
+      } else if (res.pending) {
+        showToast(t.pro.paymentPending, '⏳');
+      } else if (res.networkError) {
+        triggerWarningHaptic();
+        showToast(t.pro.networkError, '⚠️', 'warning');
       } else if (res.unavailable) {
         triggerWarningHaptic();
         showToast(t.pro.storeUnavailable, 'ℹ️', 'warning');
@@ -84,31 +152,98 @@ export function ProScreen() {
   };
 
   const handleRestore = async () => {
+    if (restoring || purchasing) return;
     triggerLightHaptic();
-    const res = await restoreSubscriptions();
-    if (res.hasPro) {
-      setProStatus(true);
-      triggerSuccessHaptic();
-      showToast(t.pro.restoredOk, '👑', 'success');
-    } else if (res.unavailable) {
-      showToast(t.pro.storeUnavailable, 'ℹ️', 'warning');
-    } else {
-      showToast(t.pro.restoredNone, 'ℹ️');
+    setRestoring(true);
+    try {
+      const res = await restoreSubscriptions();
+      if (res.ok && res.hasPro) {
+        setProStatus(true, res.plan ?? null, Boolean(res.trialActive));
+        triggerSuccessHaptic();
+        showToast(t.pro.restoredOk, '👑', 'success');
+      } else if (res.ok && !res.hasPro) {
+        showToast(t.pro.restoredNone, 'ℹ️');
+      } else if (res.unavailable) {
+        showToast(t.pro.storeUnavailable, 'ℹ️', 'warning');
+      } else if (res.networkError) {
+        triggerWarningHaptic();
+        showToast(t.pro.networkError, '⚠️', 'warning');
+      } else {
+        triggerWarningHaptic();
+        showToast(t.pro.restoreFailed, '⚠️', 'warning');
+      }
+    } finally {
+      setRestoring(false);
     }
   };
 
-  const planMeta = (id: PlanId) =>
-    id === 'weekly'
-      ? { title: t.pro.weeklyTitle, sub: t.pro.weeklySub, cta: t.pro.weeklyCta }
-      : id === 'monthly'
-        ? { title: t.pro.monthlyTitle, sub: t.pro.monthlySub, cta: t.pro.monthlyCta }
-        : {
-            title: t.pro.yearlyTitle,
-            sub: t.pro.yearlySub,
-            cta: t.pro.yearlyCta,
-            bestBadge: t.pro.bestValue,
-            trialBadge: t.pro.yearlyTrialBadge,
-          };
+  const planMeta = (id: PlanId) => {
+    const live = livePlans[id];
+    const suffix =
+      id === 'weekly'
+        ? t.pro.perWeekSuffix
+        : id === 'monthly'
+          ? t.pro.perMonthSuffix
+          : t.pro.perYearSuffix;
+    const priceLabel = `${live.priceString}${suffix}`;
+
+    if (id === 'weekly') {
+      return {
+        title: t.pro.weeklyTitle,
+        sub: t.pro.weeklySub,
+        priceLabel,
+        cta: interpolate(t.pro.subscribeCtaTemplate, { price: priceLabel }),
+      };
+    }
+
+    if (id === 'monthly') {
+      return {
+        title: t.pro.monthlyTitle,
+        sub: t.pro.monthlySub,
+        priceLabel,
+        cta: interpolate(t.pro.subscribeCtaTemplate, { price: priceLabel }),
+      };
+    }
+
+    const showTrial = live.trialEligible && live.trialDays > 0;
+    const sub = showTrial
+      ? live.pricePerMonthString
+        ? interpolate(t.pro.yearlySubWithTrial, {
+            days: live.trialDays,
+            price: live.priceString,
+            monthly: live.pricePerMonthString,
+          })
+        : interpolate(t.pro.yearlySubWithTrialNoMonthly, {
+            days: live.trialDays,
+            price: live.priceString,
+          })
+      : live.pricePerMonthString
+        ? interpolate(t.pro.yearlyNoTrialSub, { monthly: live.pricePerMonthString })
+        : t.pro.yearlyNoTrialSubNoMonthly;
+
+    const cta = showTrial
+      ? interpolate(t.pro.yearlyTrialCtaTemplate, {
+          days: live.trialDays,
+          price: live.priceString,
+        })
+      : interpolate(t.pro.subscribeCtaTemplate, { price: priceLabel });
+
+    return {
+      title: t.pro.yearlyTitle,
+      sub,
+      priceLabel,
+      cta,
+      bestBadge: t.pro.bestValue,
+      trialBadge: showTrial
+        ? interpolate(t.pro.yearlyTrialBadgeDays, { days: live.trialDays })
+        : undefined,
+    };
+  };
+
+  const selectedIsYearlyTrial =
+    selectedPlan === 'yearly' &&
+    livePlans.yearly.trialEligible &&
+    livePlans.yearly.trialDays > 0;
 
   return (
     <ScrollView
@@ -131,7 +266,7 @@ export function ProScreen() {
           <View style={styles.activeRow}>
             <Text style={styles.activeLabel}>{t.pro.activePlanLabel}</Text>
             <Text style={styles.activeVal}>
-              {activePlan ? planMeta(activePlan).title : t.pro.yearlyTitle}
+              {activePlan ? planMeta(activePlan).title : t.common.pro}
             </Text>
           </View>
           {trialActive && (
@@ -149,6 +284,20 @@ export function ProScreen() {
         </View>
       ) : (
         <>
+          {loadingPlans && (
+            <View style={styles.loadingPlansRow}>
+              <ActivityIndicator size="small" color={COLORS.primary} />
+              <Text style={styles.loadingPlansText}>{t.pro.loadingPlans}</Text>
+            </View>
+          )}
+
+          {!loadingPlans && plansLoadFailed && isRevenueCatConfigured() && (
+            <Pressable style={styles.retryPlansBanner} onPress={() => void loadPlans()}>
+              <Ionicons name="refresh" size={14} color={COLORS.terracotta} />
+              <Text style={styles.retryPlansText}>{t.pro.plansRetry}</Text>
+            </Pressable>
+          )}
+
           {/* Strictly ordered 3 plan cards: Weekly -> Monthly -> Yearly (3-Day Free Trial inside Yearly) */}
           <View style={styles.plans}>
             {SUBSCRIPTION_PLANS.map((plan) => {
@@ -201,9 +350,9 @@ export function ProScreen() {
                     style={[styles.planPrice, isYearly && styles.yearlyPriceProminent]}
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    minimumFontScale={0.82}
+                    minimumFontScale={0.78}
                   >
-                    {plan.priceLabel}
+                    {info.priceLabel}
                   </Text>
                 </Pressable>
               );
@@ -211,9 +360,9 @@ export function ProScreen() {
           </View>
 
           <Pressable
-            style={[styles.ctaBtn, purchasing && { opacity: 0.72 }]}
-            disabled={purchasing}
-            onPress={handleSubscribe}
+            style={[styles.ctaBtn, (purchasing || restoring) && { opacity: 0.72 }]}
+            disabled={purchasing || restoring}
+            onPress={() => void handleSubscribe()}
           >
             {purchasing ? (
               <ActivityIndicator color={COLORS.white} />
@@ -224,11 +373,21 @@ export function ProScreen() {
             )}
           </Pressable>
 
-          <Pressable style={styles.restoreBtn} onPress={handleRestore}>
-            <Text style={styles.restoreText}>{t.pro.restoreCta}</Text>
+          <Pressable
+            style={[styles.restoreBtn, (restoring || purchasing) && { opacity: 0.65 }]}
+            disabled={restoring || purchasing}
+            onPress={() => void handleRestore()}
+          >
+            {restoring ? (
+              <ActivityIndicator size="small" color={COLORS.primary} />
+            ) : (
+              <Text style={styles.restoreText}>{t.pro.restoreCta}</Text>
+            )}
           </Pressable>
 
-          <Text style={styles.terms}>{t.pro.termsNote}</Text>
+          <Text style={styles.terms}>
+            {selectedIsYearlyTrial ? t.pro.termsNote : t.pro.termsNoTrialNote}
+          </Text>
         </>
       )}
 
@@ -276,6 +435,38 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.88)',
     textAlign: 'center',
     maxWidth: 280,
+  },
+  loadingPlansRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginBottom: -6,
+  },
+  loadingPlansText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  retryPlansBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: COLORS.terracottaSoft,
+    borderRadius: RADIUS.pill,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: '#E9C4B8',
+    marginBottom: -4,
+  },
+  retryPlansText: {
+    fontFamily: FONTS.sansSemi,
+    fontSize: 12,
+    color: COLORS.terracotta,
+    textAlign: 'center',
+    flexShrink: 1,
   },
   plans: {
     gap: 12,
@@ -412,6 +603,8 @@ const styles = StyleSheet.create({
   },
   restoreBtn: {
     alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 30,
     paddingVertical: 6,
   },
   restoreText: {

@@ -16,7 +16,11 @@ import {
 import { COLORS } from '@/theme';
 import { useAppStore } from '@/store/useAppStore';
 import { configureLocalNotifications } from '@/services/notifications';
-import { checkProEntitlement, initializeSubscriptions } from '@/services/subscription';
+import {
+  checkProStatus,
+  initializeSubscriptions,
+  subscribeCustomerInfoUpdates,
+} from '@/services/subscription';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { FloatingTabBar } from '@/components/layout/FloatingTabBar';
 import { WelcomeScreen } from '@/screens/WelcomeScreen';
@@ -52,10 +56,24 @@ function AppContent() {
 
   useEffect(() => {
     configureLocalNotifications();
-    initializeSubscriptions().then(async () => {
-      const livePro = await checkProEntitlement();
-      if (livePro) setProStatus(true);
+    let active = true;
+    let unsubscribeUpdates: (() => void) | null = null;
+
+    initializeSubscriptions().then(async (ready) => {
+      if (!active || !ready) return;
+      unsubscribeUpdates = await subscribeCustomerInfoUpdates((ent) => {
+        if (!active) return;
+        setProStatus(ent.hasPro, ent.plan, ent.trialActive);
+      });
+      const status = await checkProStatus();
+      if (!active || !status.checked) return;
+      setProStatus(status.hasPro, status.plan, status.trialActive);
     });
+
+    return () => {
+      active = false;
+      unsubscribeUpdates?.();
+    };
   }, [setProStatus]);
 
   useEffect(() => {
