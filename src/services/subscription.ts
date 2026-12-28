@@ -13,7 +13,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   { id: 'yearly', priceLabel: '$49.99/yr', monthlyEquiv: '$4.17/mo', trialDays: 3 },
 ];
 
-export const PRO_ENTITLEMENT_ID = 'pro';
+export const PRO_ENTITLEMENT_ID = 'save_my_plants_pro';
 
 export interface LivePaywallPlan {
   id: PlanId;
